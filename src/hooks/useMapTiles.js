@@ -8,6 +8,11 @@ import {
   getCachedPmtilesTile,
   fetchPmtilesTile,
 } from '../utils/pmtilesManager';
+import {
+  isSafePmtilesUrl,
+  sanitizeCoordinateSystem,
+  sanitizeMapType,
+} from '../utils/security';
 
 const PMTILE_CONCURRENCY = 12;
 const PMTILE_DEBOUNCE_MS = 80;
@@ -21,15 +26,19 @@ export const useMapTiles = (
   containerRef,
   { pmtilesUrls = {}, localPmtilesFile = null } = {}
 ) => {
-  const meta = MAP_LAYER_META[mapType] || MAP_LAYER_META.pale;
+  const safeMapType = sanitizeMapType(mapType);
+  const safeCoordinateSystem = sanitizeCoordinateSystem(coordinateSystem);
+  const meta = MAP_LAYER_META[safeMapType] || MAP_LAYER_META.pale;
   const isPmtiles = meta.kind === 'pmtiles' || meta.kind === 'pmtiles_local';
   const activeLocalFile = meta.kind === 'pmtiles_local' ? localPmtilesFile : null;
   const activeSourceKey =
     meta.kind === 'pmtiles'
-      ? (pmtilesUrls[mapType] || '').trim()
+      ? (typeof pmtilesUrls[safeMapType] === 'string' ? pmtilesUrls[safeMapType].trim() : '')
       : meta.kind === 'pmtiles_local'
         ? getLocalSourceKey(localPmtilesFile)
         : '';
+  const hasValidRemoteUrl = meta.kind !== 'pmtiles' || isSafePmtilesUrl(activeSourceKey);
+  const hasInvalidRemoteUrl = showMap && meta.kind === 'pmtiles' && Boolean(activeSourceKey) && !hasValidRemoteUrl;
   const missingUrl = showMap && isPmtiles && !activeSourceKey;
 
   const [headerInfo, setHeaderInfo] = useState(null);
@@ -44,6 +53,14 @@ export const useMapTiles = (
       setHeaderInfo(null);
       setTileLoading(false);
       lastVisibleRef.current = { sourceKey: '', tiles: [], renderZ: 0 };
+      return undefined;
+    }
+
+    if (hasInvalidRemoteUrl) {
+      setHeaderInfo(null);
+      setTileLoading(false);
+      lastVisibleRef.current = { sourceKey: '', tiles: [], renderZ: 0 };
+      setTileError('PMTilesのURLは https:// で始まる有効なURLを指定してください。');
       return undefined;
     }
 
@@ -79,13 +96,13 @@ export const useMapTiles = (
     return () => {
       cancelled = true;
     };
-  }, [showMap, isPmtiles, activeSourceKey, activeLocalFile, meta.kind]);
+  }, [showMap, isPmtiles, activeSourceKey, activeLocalFile, hasInvalidRemoteUrl, meta.kind]);
 
   const tilePlan = useMemo(() => {
-    if (!showMap || !coordinateSystem || (isPmtiles && !activeSourceKey)) {
+    if (!showMap || !safeCoordinateSystem || (isPmtiles && (!activeSourceKey || hasInvalidRemoteUrl))) {
       return { specs: [], renderZ: 0 };
     }
-    const origin = CS_ORIGINS[coordinateSystem];
+    const origin = CS_ORIGINS[safeCoordinateSystem];
     if (!origin) return { specs: [], renderZ: 0 };
     const projStr = `+proj=tmerc +lat_0=${origin[0]} +lon_0=${origin[1]} +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs`;
 
@@ -200,14 +217,14 @@ export const useMapTiles = (
           specs.push({
             key: isPmtiles
               ? `${activeSourceKey}-${renderZ}-${x}-${y}`
-              : `${renderZ}-${x}-${y}-${mapType}`,
+              : `${renderZ}-${x}-${y}-${safeMapType}`,
             z: renderZ,
             x,
             y,
             matrix,
             url: isPmtiles
               ? null
-              : `https://cyberjapandata.gsi.go.jp/xyz/${mapType}/${renderZ}/${x}/${y}.${meta.ext}`,
+              : `https://cyberjapandata.gsi.go.jp/xyz/${safeMapType}/${renderZ}/${x}/${y}.${meta.ext}`,
           });
         }
       }
@@ -215,7 +232,7 @@ export const useMapTiles = (
     } catch (e) {
       return { specs: [], renderZ: 0 };
     }
-  }, [viewBox, showMap, coordinateSystem, mapType, containerRef, isPmtiles, activeSourceKey, meta.ext, headerInfo]);
+  }, [viewBox, showMap, safeCoordinateSystem, safeMapType, containerRef, isPmtiles, activeSourceKey, hasInvalidRemoteUrl, meta.ext, headerInfo]);
 
   useEffect(() => {
     if (!isPmtiles || !activeSourceKey || tilePlan.specs.length === 0) {

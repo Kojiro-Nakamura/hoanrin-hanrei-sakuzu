@@ -3,6 +3,7 @@ import polygonClipping from 'polygon-clipping';
 import ClipperLib from 'clipper-lib';
 import { CS_ORIGINS, CS_PREFECTURES } from '../constants';
 import { parsePathToRings, multiPolyToPath, getBBox, isBBoxIntersect, getClosestPointOnSegment, isPointInside, getPointInsidePolygon, calculatePolygonCenter, makeThickLinePolygon, signedArea, intersectLinesT, getSegmentIntersection, removeSelfIntersections, getExteriorPathString } from './geometry';
+import { MAX_DECO_POINTS, assertNoXmlDtd, sanitizeCoordinateSystem } from './security';
 
 export const processRingData = (pathStr, ringsOverride = null) => {
   const rings = ringsOverride || parsePathToRings(pathStr);
@@ -86,7 +87,7 @@ export const samplePath = (cleanRing, interval, isClosed, isCW, normalSign) => {
     totalLen += Math.hypot(cleanRing[0].x - cleanRing[cleanRing.length-1].x, cleanRing[0].y - cleanRing[cleanRing.length-1].y);
     distances.push(totalLen);
   }
-  if (totalLen === 0) return [];
+  if (!Number.isFinite(interval) || interval <= 0 || !Number.isFinite(totalLen) || totalLen <= 0) return [];
 
   const getPtAndVector = (d) => {
     d = (d % totalLen + totalLen) % totalLen;
@@ -101,8 +102,9 @@ export const samplePath = (cleanRing, interval, isClosed, isCW, normalSign) => {
     return { x: p1.x + vx * ratio, y: p1.y + vy * ratio, vx: vx/vlen, vy: vy/vlen };
   };
 
+  const step = Math.max(interval, totalLen / MAX_DECO_POINTS);
   const validPoints = [];
-  for (let d = interval / 2; d < totalLen; d += interval) {
+  for (let d = step / 2; d < totalLen; d += step) {
     const { x: baseX, y: baseY, vx: ux, vy: uy } = getPtAndVector(d);
     const nx = (isCW ? -uy : uy) * normalSign, ny = (isCW ? ux : -ux) * normalSign;
     validPoints.push({ baseX, baseY, ux, uy, nx, ny, scale: 1.0 });
@@ -285,6 +287,7 @@ export const extractExteriorPath = (targetPolygons) => {
 };
 
 export const parseMojXml = (xmlText, fileId = "") => {
+  assertNoXmlDtd(xmlText);
   const parser = new DOMParser();
   const xmlDoc = parser.parseFromString(xmlText, "text/xml");
   if (xmlDoc.getElementsByTagName("parsererror").length > 0) throw new Error("XMLの解析に失敗しました。");
@@ -292,7 +295,7 @@ export const parseMojXml = (xmlText, fileId = "") => {
   const prefix = fileId ? `${fileId}_` : '';
   let sysNum = null;
   const sysMatch = xmlDoc.getElementsByTagName("座標系")[0]?.textContent.match(/(\d+)系/);
-  if (sysMatch) sysNum = parseInt(sysMatch[1], 10);
+  if (sysMatch) sysNum = sanitizeCoordinateSystem(sysMatch[1]);
 
   const oaza = xmlDoc.getElementsByTagName("大字名")[0]?.textContent || "";
   const koaza = xmlDoc.getElementsByTagName("小字名")[0]?.textContent || "";
@@ -401,6 +404,7 @@ export const parseMojXml = (xmlText, fileId = "") => {
   return { lines: parsedLines, polygons: polyList, boundingBox: { minX: finalMinX, minY: finalMinY, maxX: finalMaxX, maxY: finalMaxY }, coordinateSystem: sysNum };
 };
 export const parseKml = (kmlText, fileId = "", defaultSysNum = "auto") => {
+  assertNoXmlDtd(kmlText);
   const parser = new DOMParser();
   const xmlDoc = parser.parseFromString(kmlText, "text/xml");
   if (xmlDoc.getElementsByTagName("parsererror").length > 0) throw new Error("KMLの解析に失敗しました。");
@@ -411,7 +415,7 @@ export const parseKml = (kmlText, fileId = "", defaultSysNum = "auto") => {
   const allElements = Array.from(xmlDoc.getElementsByTagName("*"));
   const placemarks = allElements.filter(el => el.localName === "Placemark");
   
-  let sysNum = defaultSysNum !== "auto" ? parseInt(defaultSysNum, 10) : null;
+  let sysNum = defaultSysNum !== "auto" ? sanitizeCoordinateSystem(defaultSysNum) : null;
   let projStr = null;
   if (sysNum && proj4) {
     const origin = CS_ORIGINS[sysNum];
@@ -442,15 +446,17 @@ export const parseKml = (kmlText, fileId = "", defaultSysNum = "auto") => {
         if (coordPairs.length > 0) {
           const firstCoord = coordPairs[0].split(",");
           const lon = parseFloat(firstCoord[0]), lat = parseFloat(firstCoord[1]);
-          if (!isNaN(lon) && !isNaN(lat)) {
+          if (Number.isFinite(lon) && Number.isFinite(lat)) {
             let bestSys = 1, minDist = Infinity;
             for (const pref of CS_PREFECTURES) {
               const dist = Math.pow(lon - pref.lon, 2) + Math.pow(lat - pref.lat, 2);
               if (dist < minDist) { minDist = dist; bestSys = pref.sys; }
             }
-            sysNum = bestSys;
-            const origin = CS_ORIGINS[sysNum];
-            projStr = `+proj=tmerc +lat_0=${origin[0]} +lon_0=${origin[1]} +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs`;
+            sysNum = sanitizeCoordinateSystem(bestSys);
+            const origin = sysNum ? CS_ORIGINS[sysNum] : null;
+            if (origin) {
+              projStr = `+proj=tmerc +lat_0=${origin[0]} +lon_0=${origin[1]} +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs`;
+            }
           }
         }
       }
@@ -471,11 +477,11 @@ export const parseKml = (kmlText, fileId = "", defaultSysNum = "auto") => {
         for (const pair of cPairs) {
           const parts = pair.split(",");
           const lon = parseFloat(parts[0]), lat = parseFloat(parts[1]);
-          if (isNaN(lon) || isNaN(lat)) continue;
+          if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
           
           if (projStr && proj4) {
             const [e, n] = proj4('WGS84', projStr, [lon, lat]);
-            pts.push({ x: e, y: -n });
+            if (Number.isFinite(e) && Number.isFinite(n)) pts.push({ x: e, y: -n });
           } else {
             pts.push({ x: lon, y: -lat });
           }
@@ -546,7 +552,7 @@ export const parseGeoJson = (jsonText, fileId = "", defaultSysNum = "auto") => {
 
   const features = geojson.type === "FeatureCollection" ? geojson.features : (geojson.type === "Feature" ? [geojson] : []);
 
-  let sysNum = defaultSysNum !== "auto" ? parseInt(defaultSysNum, 10) : null;
+  let sysNum = defaultSysNum !== "auto" ? sanitizeCoordinateSystem(defaultSysNum) : null;
   let projStr = null;
 
   if (sysNum && proj4) {
@@ -559,12 +565,13 @@ export const parseGeoJson = (jsonText, fileId = "", defaultSysNum = "auto") => {
   // まずプロパティから明示的な座標系や市区町村を探す
   if (!sysNum) {
     for (let i = 0; i < features.length; i++) {
-      const props = features[i].properties || {};
-      for (const key in props) {
+      const props = features[i]?.properties || {};
+      const propKeys = Object.keys(props);
+      for (const key of propKeys) {
         if (key.includes('座標系')) {
           const match = String(props[key]).match(/(\d+)系/);
           if (match) {
-            sysNum = parseInt(match[1], 10);
+            sysNum = sanitizeCoordinateSystem(match[1]);
             break;
           }
         }
@@ -572,7 +579,7 @@ export const parseGeoJson = (jsonText, fileId = "", defaultSysNum = "auto") => {
       if (sysNum) break;
       
       // 県名や市町村名からの推測 (プロパティやファイル名)
-      for (const key in props) {
+      for (const key of propKeys) {
         const val = String(props[key]) + " " + fileId;
         if (val.includes('和歌山') || val.includes('日高') || val.includes('京都') || val.includes('大阪') || val.includes('奈良') || val.includes('滋賀') || val.includes('三重') || val.includes('福井')) sysNum = 6;
         else if (val.includes('北海道')) sysNum = 12;
@@ -596,13 +603,15 @@ export const parseGeoJson = (jsonText, fileId = "", defaultSysNum = "auto") => {
   if (!sysNum && proj4) {
     for (let i = 0; i < features.length; i++) {
       const f = features[i];
-      if (f.geometry && f.geometry.coordinates && f.geometry.coordinates.length > 0) {
+      if (f?.geometry && Array.isArray(f.geometry.coordinates) && f.geometry.coordinates.length > 0) {
         let coords = f.geometry.coordinates;
-        while (Array.isArray(coords[0])) {
+        let depth = 0;
+        while (Array.isArray(coords[0]) && depth < 10) {
           coords = coords[0];
+          depth++;
         }
         const lon = coords[0], lat = coords[1];
-        if (!isNaN(lon) && !isNaN(lat)) {
+        if (Number.isFinite(lon) && Number.isFinite(lat)) {
           // 距離判定の前に、和歌山などの特殊エリアを緯度経度のバウンディングボックスで救済
           if (lon > 135.0 && lon < 136.0 && lat > 33.3 && lat < 34.5) sysNum = 6; // 和歌山南部
           else if (lon > 134.5 && lon < 135.5 && lat > 34.0 && lat < 34.5) sysNum = 6; // 和歌山・淡路島付近
@@ -613,7 +622,7 @@ export const parseGeoJson = (jsonText, fileId = "", defaultSysNum = "auto") => {
               const dist = Math.pow((lon - pref.lon) * 0.8, 2) + Math.pow(lat - pref.lat, 2);
               if (dist < minDist) { minDist = dist; bestSys = pref.sys; }
             }
-            sysNum = bestSys;
+            sysNum = sanitizeCoordinateSystem(bestSys);
           }
           break;
         }
@@ -621,6 +630,7 @@ export const parseGeoJson = (jsonText, fileId = "", defaultSysNum = "auto") => {
     }
   }
 
+  sysNum = sanitizeCoordinateSystem(sysNum);
   if (sysNum && proj4) {
     const origin = CS_ORIGINS[sysNum];
     if (origin) {
@@ -636,9 +646,10 @@ export const parseGeoJson = (jsonText, fileId = "", defaultSysNum = "auto") => {
   };
 
   features.forEach((feature, i) => {
-    if (!feature.geometry) return;
+    if (!feature?.geometry) return;
     
     const props = feature.properties || {};
+    const propKeys = Object.keys(props);
     // まず完全一致で探す
     let chiban = props["地番"] || props.name || props.id || "GeoJSON-" + i;
     let oaza = props["大字名"] || props["大字"] || "";
@@ -647,7 +658,7 @@ export const parseGeoJson = (jsonText, fileId = "", defaultSysNum = "auto") => {
 
     // 完全一致で見つからなかった場合のフォールバック（部分一致）
     if (!props["地番"] && !props.name && !props.id) {
-      for (const key in props) {
+      for (const key of propKeys) {
         if (key === "地図番号" || key === "図郭番号") continue; // 地番ではないものを除外
         if (key.includes("地番") || key.includes("番")) {
           chiban = props[key];
@@ -657,28 +668,35 @@ export const parseGeoJson = (jsonText, fileId = "", defaultSysNum = "auto") => {
     }
     
     // 大字・小字・地目のフォールバック
-    for (const key in props) {
+    for (const key of propKeys) {
       if (key.includes("コード")) continue; // 0000などのコード値を除外
       if (!oaza && key.includes("大字")) oaza = props[key];
       if (!koaza && key.includes("小字")) koaza = props[key];
       if (!chimoku && key.includes("地目")) chimoku = props[key];
     }
+    oaza = String(oaza ?? "").trim();
+    koaza = String(koaza ?? "").trim();
+    chimoku = String(chimoku ?? "").trim();
     if (oaza === "0000") oaza = "";
     if (koaza === "0000") koaza = "";
-    chiban = String(chiban || "").trim();
+    chiban = String(chiban ?? "").trim();
 
     const geomType = feature.geometry.type;
     const coords = feature.geometry.coordinates;
 
     const processPolygonCoords = (polyCoords, polyIdx) => {
+      if (!Array.isArray(polyCoords)) return;
       const rings = [];
       polyCoords.forEach(ringCoords => {
+        if (!Array.isArray(ringCoords)) return;
         const pts = [];
         ringCoords.forEach(c => {
+          if (!Array.isArray(c)) return;
           const lon = c[0], lat = c[1];
+          if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
           if (projStr && proj4) {
             const [e, n] = proj4('WGS84', projStr, [lon, lat]);
-            pts.push({ x: e, y: -n });
+            if (Number.isFinite(e) && Number.isFinite(n)) pts.push({ x: e, y: -n });
           } else {
             pts.push({ x: lon, y: -lat });
           }
@@ -723,17 +741,19 @@ export const parseGeoJson = (jsonText, fileId = "", defaultSysNum = "auto") => {
 
     if (geomType === "Polygon") {
       processPolygonCoords(coords, 0);
-    } else if (geomType === "MultiPolygon") {
+    } else if (geomType === "MultiPolygon" && Array.isArray(coords)) {
       coords.forEach((polyCoords, j) => {
         processPolygonCoords(polyCoords, j);
       });
-    } else if (geomType === "LineString") {
+    } else if (geomType === "LineString" && Array.isArray(coords)) {
       const pts = [];
       coords.forEach(c => {
+        if (!Array.isArray(c)) return;
         const lon = c[0], lat = c[1];
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
         if (projStr && proj4) {
           const [e, n] = proj4('WGS84', projStr, [lon, lat]);
-          pts.push({ x: e, y: -n });
+          if (Number.isFinite(e) && Number.isFinite(n)) pts.push({ x: e, y: -n });
         } else {
           pts.push({ x: lon, y: -lat });
         }

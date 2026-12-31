@@ -1,7 +1,18 @@
 import JSZip from 'jszip';
 import UTIF from 'utif';
+import {
+  MAX_ZIP_FILE_BYTES,
+  MAX_TIF_BYTES,
+  MAX_TFW_BYTES,
+  MAX_TIF_DIMENSION,
+  MAX_TIF_PIXELS,
+} from './security';
 
 export async function parseTiffZip(file) {
+  if (!file || file.size > MAX_ZIP_FILE_BYTES) {
+    throw new Error("ZIPファイルが大きすぎます（上限150MB）。");
+  }
+
   const zip = new JSZip();
   let loadedZip;
   try {
@@ -15,7 +26,10 @@ export async function parseTiffZip(file) {
 
   for (const [filename, zipEntry] of Object.entries(loadedZip.files)) {
     if (zipEntry.dir) continue;
-    const lowerName = filename.toLowerCase();
+    const normalizedName = filename.replace(/\\/g, '/');
+    const baseName = normalizedName.split('/').pop() || '';
+    if (normalizedName.startsWith('__MACOSX/') || baseName.startsWith('._')) continue;
+    const lowerName = baseName.toLowerCase();
     if (lowerName.endsWith('.tif') || lowerName.endsWith('.tiff')) {
       tifFile = zipEntry;
     } else if (lowerName.endsWith('.tfw') || lowerName.endsWith('.txt')) {
@@ -26,9 +40,21 @@ export async function parseTiffZip(file) {
   if (!tifFile) throw new Error("ZIP内にTIFF画像が見つかりません。");
   if (!tfwFile) throw new Error("ZIP内にTFW(またはTXT)ファイルが見つかりません。");
 
+  const declaredTfwSize = tfwFile._data?.uncompressedSize;
+  if (Number.isFinite(declaredTfwSize) && declaredTfwSize > MAX_TFW_BYTES) {
+    throw new Error("TFWファイルのサイズが大きすぎます（上限1MB）。");
+  }
+  const declaredTifSize = tifFile._data?.uncompressedSize;
+  if (Number.isFinite(declaredTifSize) && declaredTifSize > MAX_TIF_BYTES) {
+    throw new Error("展開後のTIFF画像サイズが大きすぎます（上限150MB）。");
+  }
+
   // Parse TFW
   const tfwText = await tfwFile.async('string');
-  const tfwLines = tfwText.split(/[\r\n]+/).map(line => parseFloat(line.trim())).filter(n => !isNaN(n));
+  if (tfwText.length > MAX_TFW_BYTES) {
+    throw new Error("TFWファイルのサイズが大きすぎます（上限1MB）。");
+  }
+  const tfwLines = tfwText.split(/[\r\n]+/).map(line => parseFloat(line.trim())).filter(n => Number.isFinite(n));
   if (tfwLines.length < 6) {
     throw new Error("TFWファイルの形式が正しくありません。");
   }
@@ -40,15 +66,49 @@ export async function parseTiffZip(file) {
     C: tfwLines[4],
     F: tfwLines[5]
   };
+  if (!Object.values(tfw).every(Number.isFinite)) {
+    throw new Error("TFWファイルに不正な数値が含まれています。");
+  }
 
   // Parse TIFF using UTIF.js for robust color and format handling
   const tifBuffer = await tifFile.async('arraybuffer');
+  if (tifBuffer.byteLength > MAX_TIF_BYTES) {
+    throw new Error("展開後のTIFF画像サイズが大きすぎます（上限150MB）。");
+  }
   const ifds = UTIF.decode(tifBuffer);
+  if (!Array.isArray(ifds) || ifds.length === 0) {
+    throw new Error("TIFF画像の解析に失敗しました。");
+  }
+
+  const rawW = ifds[0]?.t256?.[0];
+  const rawH = ifds[0]?.t257?.[0];
+  if (
+    !Number.isInteger(rawW) ||
+    !Number.isInteger(rawH) ||
+    rawW <= 0 ||
+    rawH <= 0 ||
+    rawW > MAX_TIF_DIMENSION ||
+    rawH > MAX_TIF_DIMENSION ||
+    rawW * rawH > MAX_TIF_PIXELS
+  ) {
+    throw new Error("TIFF画像の解像度が上限を超えているか、形式が不正です。");
+  }
+
   UTIF.decodeImage(tifBuffer, ifds[0]);
   const rgba = UTIF.toRGBA8(ifds[0]);
   
   const width = ifds[0].width;
   const height = ifds[0].height;
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    !rgba ||
+    rgba.length < width * height * 4
+  ) {
+    throw new Error("TIFF画像の画素データを展開できませんでした。");
+  }
   
   // Detect if image is color (PhotometricInterpretation)
   // 0, 1: Grayscale, 2: RGB, 3: Palette, 5: CMYK, 6: YCbCr

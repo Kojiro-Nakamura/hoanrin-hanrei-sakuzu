@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import Encoding from 'encoding-japanese';
 import { dxfCreateText, dxfCreateCircle, dxfCreateInsert, dxfCreateSolid, dxfCreatePath, dxfCreateLines } from '../utils/dxf';
 import { parsePathToRings, calculatePolygonCenter } from '../utils/geometry';
+import { sanitizeDownloadFilename } from '../utils/security';
 
 export function useExportDXF({
   currentFreeTexts, currentPolygons, currentAppliedGroups, lines, viewBox, baseW, fileInfo, labelScale, regionLabels, currentChibanOverrides }) {
@@ -270,9 +271,9 @@ export function useExportDXF({
       const sjisArray = Encoding.convert(finalDxf, { to: 'SJIS', type: 'array' });
       const blob = new Blob([new Uint8Array(sjisArray)], { type: "application/dxf" });
       const url = URL.createObjectURL(blob), a = document.createElement("a");
-    a.href = url; a.download = (fileInfo?.name ? fileInfo.name.replace(".xml", "") : "export") + "_map.dxf";
+    a.href = url; a.download = sanitizeDownloadFilename(fileInfo?.name, "export") + "_map.dxf";
     document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
-  }, [currentPolygons, currentAppliedGroups, lines, viewBox.w, fileInfo, labelScale, regionLabels, currentChibanOverrides]);
+  }, [currentFreeTexts, currentPolygons, currentAppliedGroups, lines, viewBox, baseW, fileInfo, labelScale, regionLabels, currentChibanOverrides]);
 
   return { exportToDXF };
 }

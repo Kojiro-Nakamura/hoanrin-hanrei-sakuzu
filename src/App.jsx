@@ -23,6 +23,7 @@ import { FreeTextLayer } from './components/FreeTextLayer';
 import { RegionLabelLayer } from './components/RegionLabelLayer';
 import { PolygonLayer } from './components/PolygonLayer';
 import { ChibanLabelLayer } from './components/ChibanLabelLayer';
+import { isSafePmtilesUrl, isSafeRasterDataUrl, sanitizeCoordinateSystem, sanitizeMapType } from './utils/security';
 
 export default function App() {
   const containerRef = useRef(null);
@@ -44,9 +45,11 @@ export default function App() {
   const [pmtilesUrls, setPmtilesUrls] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(PMTILES_STORAGE_KEY) || '{}');
+      const shinrin = saved && typeof saved === 'object' ? saved.shinrin_kihonzu : '';
+      const oldKihonzu = saved && typeof saved === 'object' ? saved.old_kihonzu : '';
       return {
-        shinrin_kihonzu: saved.shinrin_kihonzu || DEFAULT_PMTILES_URLS.shinrin_kihonzu || '',
-        old_kihonzu: saved.old_kihonzu || DEFAULT_PMTILES_URLS.old_kihonzu || '',
+        shinrin_kihonzu: isSafePmtilesUrl(shinrin) ? shinrin.trim() : (DEFAULT_PMTILES_URLS.shinrin_kihonzu || ''),
+        old_kihonzu: isSafePmtilesUrl(oldKihonzu) ? oldKihonzu.trim() : (DEFAULT_PMTILES_URLS.old_kihonzu || ''),
       };
     } catch {
       return { ...DEFAULT_PMTILES_URLS };
@@ -59,10 +62,24 @@ export default function App() {
   const [gsiOpacity, setGsiOpacity] = useState(0.8);
 
   const updatePmtilesUrl = useCallback((key, value) => {
+    if (key !== 'shinrin_kihonzu' && key !== 'old_kihonzu') return;
     setPmtilesUrls((prev) => {
       const next = { ...prev, [key]: value };
       try {
-        localStorage.setItem(PMTILES_STORAGE_KEY, JSON.stringify(next));
+        const persisted = {
+          shinrin_kihonzu: !next.shinrin_kihonzu || isSafePmtilesUrl(next.shinrin_kihonzu)
+            ? next.shinrin_kihonzu
+            : prev.shinrin_kihonzu,
+          old_kihonzu: !next.old_kihonzu || isSafePmtilesUrl(next.old_kihonzu)
+            ? next.old_kihonzu
+            : prev.old_kihonzu,
+        };
+        if (
+          (!persisted.shinrin_kihonzu || isSafePmtilesUrl(persisted.shinrin_kihonzu)) &&
+          (!persisted.old_kihonzu || isSafePmtilesUrl(persisted.old_kihonzu))
+        ) {
+          localStorage.setItem(PMTILES_STORAGE_KEY, JSON.stringify(persisted));
+        }
       } catch (e) {
         console.warn('Failed to persist PMTiles URLs:', e);
       }
@@ -109,7 +126,9 @@ export default function App() {
 
   const handleLoadTiffZip = async (file) => {
     try {
-      if (data?.coordinateSystem == null || !proj4) {
+      const sysNum = sanitizeCoordinateSystem(data?.coordinateSystem);
+      const origin = sysNum ? CS_ORIGINS[sysNum] : null;
+      if (!origin || !proj4) {
         setError("座標系が設定されていません。先にKML図面を読み込んで座標系を設定してください。");
         return;
       }
@@ -118,8 +137,6 @@ export default function App() {
       const result = await parseTiffZip(file);
       const { dataUrl, tfw, width, height } = result;
 
-      const sysNum = data.coordinateSystem;
-      const origin = CS_ORIGINS[sysNum];
       const targetProj = `+proj=tmerc +lat_0=${origin[0]} +lon_0=${origin[1]} +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +units=m +no_defs`;
 
       // EPSG:3857 (Web Mercator) def
@@ -162,6 +179,9 @@ export default function App() {
       m[0] = -m[0]; m[1] = -m[1];
       
       const matrix = m;
+      if (!matrix.every(Number.isFinite)) {
+        throw new Error("TFW座標の変換結果が不正です。");
+      }
 
       const svg_br = { x: svg_tr.x + svg_bl.x - svg_tl.x, y: svg_tr.y + svg_bl.y - svg_tl.y };
       const minX = Math.min(svg_tl.x, svg_tr.x, svg_bl.x, svg_br.x);
@@ -304,7 +324,7 @@ export default function App() {
     a.download = `sakuzu_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [data, currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides]);
+  }, [data, currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides, currentFreeTexts, bgImages]);
 
   const getSvgPoint = useCallback((e) => {
     if (!svgRef.current) return null;
@@ -792,7 +812,7 @@ export default function App() {
   const hasData = data.lines.length > 0 || history.length > 0;
   const labelFontSize = (baseW / 150) * labelScale * 0.72;
   const isTiffColor = showBgImages && bgImages.length > 0 && bgImages[bgImages.length - 1].isColor;
-  const activeMapMeta = MAP_LAYER_META[mapType] || MAP_LAYER_META.pale;
+  const activeMapMeta = MAP_LAYER_META[sanitizeMapType(mapType)] || MAP_LAYER_META.pale;
   const isPmtilesLayer = activeMapMeta.kind === 'pmtiles' || activeMapMeta.kind === 'pmtiles_local';
   const isLineArtMap = showMap && activeMapMeta.isLineArt;
   const activeMapOpacity = activeMapMeta.isLineArt ? lineArtOpacity : gsiOpacity;
@@ -1006,7 +1026,9 @@ export default function App() {
               )}
 
               {showBgImages && bgImages.map((bg, idx) => (
-                <image key={idx} href={bg.dataUrl} width={bg.width} height={bg.height} transform={`matrix(${bg.matrix.join(',')})`} />
+                isSafeRasterDataUrl(bg?.dataUrl) && Array.isArray(bg?.matrix) && bg.matrix.length === 6 && bg.matrix.every(Number.isFinite) ? (
+                  <image key={idx} href={bg.dataUrl} width={bg.width} height={bg.height} transform={`matrix(${bg.matrix.join(',')})`} />
+                ) : null
               ))}
 
               {isLineArtMap && (
@@ -1328,7 +1350,7 @@ export default function App() {
               {showMap && (
                 <div className="bg-white/80 backdrop-blur px-2 py-1 rounded shadow-sm text-[10px] text-neutral-600 pointer-events-auto">
                   {activeMapMeta.attributionUrl ? (
-                    <a href={activeMapMeta.attributionUrl} target="_blank" rel="noreferrer" className="hover:underline">
+                    <a href={activeMapMeta.attributionUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
                       {activeMapMeta.attribution}
                     </a>
                   ) : mapType === 'local_pmtiles' && localPmtilesFile ? (

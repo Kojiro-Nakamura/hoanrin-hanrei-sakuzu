@@ -1,5 +1,6 @@
 import { PMTiles, FileSource, TileType } from 'pmtiles';
 import { tile2lon, tile2lat } from './geometry';
+import { MAX_TILE_BYTES, isSafePmtilesUrl } from './security';
 
 const MAX_TILE_CACHE = 600;
 const archiveCache = new Map();
@@ -24,6 +25,9 @@ export const getLocalSourceKey = (file) =>
   file ? `local:${file.name}:${file.size}:${file.lastModified}` : '';
 
 export const getPmtilesArchive = (sourceKey, localFile = null) => {
+  if (!localFile && !isSafePmtilesUrl(sourceKey)) {
+    throw new Error('PMTilesのURLは https:// で始まる有効なURLを指定してください。');
+  }
   if (archiveCache.has(sourceKey)) {
     return archiveCache.get(sourceKey);
   }
@@ -96,7 +100,7 @@ export async function fetchPmtilesTile(sourceKey, z, x, y, localFile = null, sig
 
     const resp = await pm.getZxy(z, x, y, signal);
     if (signal?.aborted) return undefined;
-    if (!resp || !resp.data || resp.data.byteLength === 0) {
+    if (!resp || !resp.data || resp.data.byteLength === 0 || resp.data.byteLength > MAX_TILE_BYTES) {
       setCachedTile(tileKey, null);
       return null;
     }

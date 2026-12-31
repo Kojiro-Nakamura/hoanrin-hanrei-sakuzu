@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { saveToDB, loadFromDB } from '../utils/db';
 import { parseMojXml, parseKml, parseGeoJson } from '../utils/dataProcessing';
+import { MAX_DATA_FILE_BYTES, sanitizeWorkspaceData } from '../utils/security';
 
 export function useMapData({
   currentPolygons,
@@ -32,6 +33,9 @@ export function useMapData({
     const isKml = file.name.toLowerCase().endsWith('.kml');
     const isJson = file.name.toLowerCase().endsWith('.json') || file.name.toLowerCase().endsWith('.geojson');
     if (!isXml && !isKml && !isJson) return setError("XML, KML, GeoJSON, または作業状況ファイルを選択してください。");
+    if (file.size > MAX_DATA_FILE_BYTES) {
+      return setError("ファイルサイズが大きすぎます（上限100MB）。");
+    }
 
     setLoading(true); setError(null);
     
@@ -63,11 +67,14 @@ export function useMapData({
 
          if (isJson) {
            const jsonObj = JSON.parse(text);
+           if (!jsonObj || typeof jsonObj !== 'object' || Array.isArray(jsonObj)) {
+             throw new Error("JSONファイルの形式が正しくありません。");
+           }
            if (jsonObj.type === "FeatureCollection" || jsonObj.type === "Feature") {
              parsed = parseGeoJson(text, fileId, defaultSys);
            } else {
              isWorkspaceJson = true;
-             parsed = jsonObj;
+             parsed = sanitizeWorkspaceData(jsonObj);
            }
          } else {
            parsed = isKml ? parseKml(text, fileId, defaultSys) : parseMojXml(text, fileId);
@@ -76,7 +83,7 @@ export function useMapData({
          if (isWorkspaceJson) {
            if (isAppend) {
                setData(prev => {
-                   const newLines = [...prev.lines, ...(parsed.lines || [])];
+                   const newLines = [...prev.lines, ...parsed.lines];
                    let newBBox = prev.boundingBox;
                    if (parsed.boundingBox) {
                        newBBox = {
@@ -88,19 +95,19 @@ export function useMapData({
                    }
                    return { ...prev, lines: newLines, boundingBox: newBBox };
                });
-               if (setBgImages && parsed.bgImages) setBgImages(prev => [...prev, ...parsed.bgImages]);
-               commitChange([...currentPolygons, ...(parsed.polygons || [])], [...currentAppliedGroups, ...(parsed.appliedGroups || [])], { ...currentRegionOverrides, ...(parsed.regionOverrides || {}) }, { ...currentChibanOverrides, ...(parsed.chibanOverrides || {}) }, [...(currentFreeTexts || []), ...(parsed.freeTexts || [])]);
+               if (setBgImages && parsed.bgImages.length > 0) setBgImages(prev => [...prev, ...parsed.bgImages]);
+               commitChange([...currentPolygons, ...parsed.polygons], [...currentAppliedGroups, ...parsed.appliedGroups], { ...currentRegionOverrides, ...parsed.regionOverrides }, { ...currentChibanOverrides, ...parsed.chibanOverrides }, [...(currentFreeTexts || []), ...parsed.freeTexts]);
            } else {
-               setData({ lines: parsed.lines || [], boundingBox: parsed.boundingBox || null, coordinateSystem: parsed.coordinateSystem ?? null, fileInfo: parsed.fileInfo || { name: file.name, size: (file.size / 1024).toFixed(1) + ' KB' } });
+               setData({ lines: parsed.lines, boundingBox: parsed.boundingBox, coordinateSystem: parsed.coordinateSystem, fileInfo: parsed.fileInfo || { name: file.name, size: (file.size / 1024).toFixed(1) + ' KB' } });
                setHistory([{ 
-                  polygons: parsed.polygons || [], 
-                  appliedGroups: parsed.appliedGroups || [],
-                  regionOverrides: parsed.regionOverrides || {},
-                  chibanOverrides: parsed.chibanOverrides || {},
-                  freeTexts: parsed.freeTexts || []
+                  polygons: parsed.polygons, 
+                  appliedGroups: parsed.appliedGroups,
+                  regionOverrides: parsed.regionOverrides,
+                  chibanOverrides: parsed.chibanOverrides,
+                  freeTexts: parsed.freeTexts
                }]);
                setHistoryIndex(0);
-               if (setBgImages && parsed.bgImages) setBgImages(parsed.bgImages);
+               if (setBgImages) setBgImages(parsed.bgImages);
                if (parsed.boundingBox) setTimeout(() => fitToBoundingBox(parsed.boundingBox), 50);
            }
            return;
@@ -137,7 +144,7 @@ export function useMapData({
     }, 50);
     reader.onerror = () => { setError("読み込み失敗"); setLoading(false); };
     reader.readAsArrayBuffer(file);
-  }, [currentPolygons, currentAppliedGroups, commitChange, fitToBoundingBox, setHistory, setHistoryIndex]);
+  }, [currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides, currentFreeTexts, data?.coordinateSystem, commitChange, fitToBoundingBox, setHistory, setHistoryIndex, setBgImages]);
 
   const startFreehandDraw = useCallback((sysNum) => {
     setData({
@@ -185,15 +192,16 @@ export function useMapData({
     try {
       const dbData = await loadFromDB();
       if (dbData && dbData.boundingBox) {
-        setData({ lines: dbData.lines || [], boundingBox: dbData.boundingBox || null, coordinateSystem: dbData.coordinateSystem ?? null, fileInfo: dbData.fileInfo || null });
+        const clean = sanitizeWorkspaceData(dbData);
+        setData({ lines: clean.lines, boundingBox: clean.boundingBox, coordinateSystem: clean.coordinateSystem, fileInfo: clean.fileInfo });
         setHistory([{ 
-          polygons: dbData.polygons || [], appliedGroups: dbData.appliedGroups || [],
-          regionOverrides: dbData.regionOverrides || {}, chibanOverrides: dbData.chibanOverrides || {},
-          freeTexts: dbData.freeTexts || []
+          polygons: clean.polygons, appliedGroups: clean.appliedGroups,
+          regionOverrides: clean.regionOverrides, chibanOverrides: clean.chibanOverrides,
+          freeTexts: clean.freeTexts
         }]);
         setHistoryIndex(0);
-        if (setBgImages) setBgImages(dbData.bgImages || []);
-        setTimeout(() => fitToBoundingBox(dbData.boundingBox), 50);
+        if (setBgImages) setBgImages(clean.bgImages);
+        if (clean.boundingBox) setTimeout(() => fitToBoundingBox(clean.boundingBox), 50);
       }
     } catch(e) {
       setError('復元に失敗しました。');

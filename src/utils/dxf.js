@@ -1,38 +1,62 @@
+import { sanitizeDxfString } from './security.js';
+
 const EXPORT_SCALE = 1000.0;
+const safeNum = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
 
 export const dxfCreateText = (text, x, y, height, layer="0", color=7) => {
-  x *= EXPORT_SCALE; y *= EXPORT_SCALE; height *= EXPORT_SCALE;
-    return `  0\r\nTEXT\r\n  8\r\n${layer}\r\n 62\r\n${color}\r\n 10\r\n${x.toFixed(4)}\r\n 20\r\n${(-y).toFixed(4)}\r\n 30\r\n0.0\r\n 40\r\n${height.toFixed(4)}\r\n  1\r\n${text}\r\n 72\r\n1\r\n 11\r\n${x.toFixed(4)}\r\n 21\r\n${(-y).toFixed(4)}\r\n 31\r\n0.0\r\n 73\r\n2\r\n`; 
+  const safeText = sanitizeDxfString(text);
+  const safeLayer = sanitizeDxfString(layer) || "0";
+  const safeColor = Math.trunc(safeNum(color, 7));
+  const sx = safeNum(x) * EXPORT_SCALE;
+  const sy = safeNum(y) * EXPORT_SCALE;
+  const sh = safeNum(height) * EXPORT_SCALE;
+  return `  0\r\nTEXT\r\n  8\r\n${safeLayer}\r\n 62\r\n${safeColor}\r\n 10\r\n${sx.toFixed(4)}\r\n 20\r\n${(-sy).toFixed(4)}\r\n 30\r\n0.0\r\n 40\r\n${sh.toFixed(4)}\r\n  1\r\n${safeText}\r\n 72\r\n1\r\n 11\r\n${sx.toFixed(4)}\r\n 21\r\n${(-sy).toFixed(4)}\r\n 31\r\n0.0\r\n 73\r\n2\r\n`; 
 };
 
 export const dxfCreateCircle = (cx, cy, r, layer="0", color=7) => {
-  cx *= EXPORT_SCALE; cy *= EXPORT_SCALE; r *= EXPORT_SCALE;
-  return `  0\r\nCIRCLE\r\n  8\r\n${layer}\r\n 62\r\n${color}\r\n 10\r\n${cx.toFixed(4)}\r\n 20\r\n${(-cy).toFixed(4)}\r\n 30\r\n0.0\r\n 40\r\n${r.toFixed(4)}\r\n`;
+  const safeLayer = sanitizeDxfString(layer) || "0";
+  const safeColor = Math.trunc(safeNum(color, 7));
+  const sx = safeNum(cx) * EXPORT_SCALE;
+  const sy = safeNum(cy) * EXPORT_SCALE;
+  const sr = safeNum(r) * EXPORT_SCALE;
+  return `  0\r\nCIRCLE\r\n  8\r\n${safeLayer}\r\n 62\r\n${safeColor}\r\n 10\r\n${sx.toFixed(4)}\r\n 20\r\n${(-sy).toFixed(4)}\r\n 30\r\n0.0\r\n 40\r\n${sr.toFixed(4)}\r\n`;
 };
 
 export const dxfCreateInsert = (blockName, cx, cy, scale, angleDeg, layer="0", color=7) => {
-  cx *= EXPORT_SCALE; cy *= EXPORT_SCALE;
-  return `  0\r\nINSERT\r\n  2\r\n${blockName}\r\n  8\r\n${layer}\r\n 62\r\n${color}\r\n 10\r\n${cx.toFixed(4)}\r\n 20\r\n${(-cy).toFixed(4)}\r\n 30\r\n0.0\r\n 41\r\n${scale.toFixed(4)}\r\n 42\r\n${scale.toFixed(4)}\r\n 43\r\n1.0\r\n 50\r\n${(-angleDeg).toFixed(4)}\r\n`;
+  const safeBlock = sanitizeDxfString(blockName);
+  const safeLayer = sanitizeDxfString(layer) || "0";
+  const safeColor = Math.trunc(safeNum(color, 7));
+  const sx = safeNum(cx) * EXPORT_SCALE;
+  const sy = safeNum(cy) * EXPORT_SCALE;
+  const sScale = safeNum(scale, 1);
+  const sAngle = safeNum(angleDeg, 0);
+  return `  0\r\nINSERT\r\n  2\r\n${safeBlock}\r\n  8\r\n${safeLayer}\r\n 62\r\n${safeColor}\r\n 10\r\n${sx.toFixed(4)}\r\n 20\r\n${(-sy).toFixed(4)}\r\n 30\r\n0.0\r\n 41\r\n${sScale.toFixed(4)}\r\n 42\r\n${sScale.toFixed(4)}\r\n 43\r\n1.0\r\n 50\r\n${(-sAngle).toFixed(4)}\r\n`;
 };
 
 export const dxfCreateSolid = (x1, y1, x2, y2, x3, y3, x4, y4, layer="0", color=7) => {
-  x1 *= EXPORT_SCALE; y1 *= EXPORT_SCALE; x2 *= EXPORT_SCALE; y2 *= EXPORT_SCALE;
-  x3 *= EXPORT_SCALE; y3 *= EXPORT_SCALE; x4 *= EXPORT_SCALE; y4 *= EXPORT_SCALE;
-  return `  0\r\nSOLID\r\n  8\r\n${layer}\r\n 62\r\n${color}\r\n 10\r\n${x1.toFixed(4)}\r\n 20\r\n${(-y1).toFixed(4)}\r\n 30\r\n0.0\r\n 11\r\n${x2.toFixed(4)}\r\n 21\r\n${(-y2).toFixed(4)}\r\n 31\r\n0.0\r\n 12\r\n${x3.toFixed(4)}\r\n 22\r\n${(-y3).toFixed(4)}\r\n 32\r\n0.0\r\n 13\r\n${x4.toFixed(4)}\r\n 23\r\n${(-y4).toFixed(4)}\r\n 33\r\n0.0\r\n`;
+  const safeLayer = sanitizeDxfString(layer) || "0";
+  const safeColor = Math.trunc(safeNum(color, 7));
+  const sx1 = safeNum(x1) * EXPORT_SCALE, sy1 = safeNum(y1) * EXPORT_SCALE;
+  const sx2 = safeNum(x2) * EXPORT_SCALE, sy2 = safeNum(y2) * EXPORT_SCALE;
+  const sx3 = safeNum(x3) * EXPORT_SCALE, sy3 = safeNum(y3) * EXPORT_SCALE;
+  const sx4 = safeNum(x4) * EXPORT_SCALE, sy4 = safeNum(y4) * EXPORT_SCALE;
+  return `  0\r\nSOLID\r\n  8\r\n${safeLayer}\r\n 62\r\n${safeColor}\r\n 10\r\n${sx1.toFixed(4)}\r\n 20\r\n${(-sy1).toFixed(4)}\r\n 30\r\n0.0\r\n 11\r\n${sx2.toFixed(4)}\r\n 21\r\n${(-sy2).toFixed(4)}\r\n 31\r\n0.0\r\n 12\r\n${sx3.toFixed(4)}\r\n 22\r\n${(-sy3).toFixed(4)}\r\n 32\r\n0.0\r\n 13\r\n${sx4.toFixed(4)}\r\n 23\r\n${(-sy4).toFixed(4)}\r\n 33\r\n0.0\r\n`;
 };
 
 export const dxfCreateLines = (pts, closed, layer, color) => {
   let res = "";
-  if (pts.length < 2) return res;
+  if (!Array.isArray(pts) || pts.length < 2) return res;
+  const safeLayer = sanitizeDxfString(layer) || "0";
+  const safeColor = Math.trunc(safeNum(color, 7));
   for (let i = 0; i < pts.length - 1; i++) {
-    const p1 = {x: pts[i].x * EXPORT_SCALE, y: pts[i].y * EXPORT_SCALE};
-    const p2 = {x: pts[i+1].x * EXPORT_SCALE, y: pts[i+1].y * EXPORT_SCALE};
-    res += `  0\r\nLINE\r\n  8\r\n${layer}\r\n 62\r\n${color}\r\n 10\r\n${p1.x.toFixed(4)}\r\n 20\r\n${(-p1.y).toFixed(4)}\r\n 30\r\n0.0\r\n 11\r\n${p2.x.toFixed(4)}\r\n 21\r\n${(-p2.y).toFixed(4)}\r\n 31\r\n0.0\r\n`;
+    const p1 = {x: safeNum(pts[i].x) * EXPORT_SCALE, y: safeNum(pts[i].y) * EXPORT_SCALE};
+    const p2 = {x: safeNum(pts[i+1].x) * EXPORT_SCALE, y: safeNum(pts[i+1].y) * EXPORT_SCALE};
+    res += `  0\r\nLINE\r\n  8\r\n${safeLayer}\r\n 62\r\n${safeColor}\r\n 10\r\n${p1.x.toFixed(4)}\r\n 20\r\n${(-p1.y).toFixed(4)}\r\n 30\r\n0.0\r\n 11\r\n${p2.x.toFixed(4)}\r\n 21\r\n${(-p2.y).toFixed(4)}\r\n 31\r\n0.0\r\n`;
   }
   if (closed) {
-    const p1 = {x: pts[pts.length - 1].x * EXPORT_SCALE, y: pts[pts.length - 1].y * EXPORT_SCALE};
-    const p2 = {x: pts[0].x * EXPORT_SCALE, y: pts[0].y * EXPORT_SCALE};
-    res += `  0\r\nLINE\r\n  8\r\n${layer}\r\n 62\r\n${color}\r\n 10\r\n${p1.x.toFixed(4)}\r\n 20\r\n${(-p1.y).toFixed(4)}\r\n 30\r\n0.0\r\n 11\r\n${p2.x.toFixed(4)}\r\n 21\r\n${(-p2.y).toFixed(4)}\r\n 31\r\n0.0\r\n`;
+    const p1 = {x: safeNum(pts[pts.length - 1].x) * EXPORT_SCALE, y: safeNum(pts[pts.length - 1].y) * EXPORT_SCALE};
+    const p2 = {x: safeNum(pts[0].x) * EXPORT_SCALE, y: safeNum(pts[0].y) * EXPORT_SCALE};
+    res += `  0\r\nLINE\r\n  8\r\n${safeLayer}\r\n 62\r\n${safeColor}\r\n 10\r\n${p1.x.toFixed(4)}\r\n 20\r\n${(-p1.y).toFixed(4)}\r\n 30\r\n0.0\r\n 11\r\n${p2.x.toFixed(4)}\r\n 21\r\n${(-p2.y).toFixed(4)}\r\n 31\r\n0.0\r\n`;
   }
   return res;
 };
