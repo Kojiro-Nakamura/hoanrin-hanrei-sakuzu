@@ -14,6 +14,7 @@ export const PolygonLayer = ({
   mode,
   mapType,
   showMap,
+  isLineArtMap = false,
   setHoveredPolygon,
   handlePolygonClick,
   handleChibanLabelMouseDown,
@@ -58,8 +59,22 @@ export const PolygonLayer = ({
               />
             )}
 
-            {isCustom && <path d={poly.pathData} fill={poly.isClosed === false ? "none" : "rgba(16, 185, 129, 0.05)"} stroke="#10b981" strokeWidth={viewBox.w / 800} pointerEvents="none" fillRule="evenodd" />}
-            {!isCustom && (!poly.curves || poly.isModified) && <path d={poly.pathData} fill="none" stroke={strokeColor} strokeWidth={viewBox.w / (showMap ? 800 : 1000)} pointerEvents="none" fillRule="evenodd" opacity={0.8} />}
+            {isCustom && (
+              <>
+                {isLineArtMap && (
+                  <path d={poly.pathData} fill="none" stroke="#ffffff" strokeWidth={(viewBox.w / 600) * 2.4} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" fillRule="evenodd" opacity={0.85} />
+                )}
+                <path d={poly.pathData} fill={poly.isClosed === false ? "none" : "rgba(16, 185, 129, 0.05)"} stroke="#10b981" strokeWidth={viewBox.w / (isLineArtMap ? 600 : 800)} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" fillRule="evenodd" />
+              </>
+            )}
+            {!isCustom && (!poly.curves || poly.isModified) && (
+              <>
+                {isLineArtMap && (
+                  <path d={poly.pathData} fill="none" stroke="#ffffff" strokeWidth={(viewBox.w / 600) * 2.4} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" fillRule="evenodd" opacity={0.85} />
+                )}
+                <path d={poly.pathData} fill="none" stroke={strokeColor} strokeWidth={viewBox.w / (isLineArtMap ? 600 : showMap ? 800 : 1000)} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" fillRule="evenodd" opacity={isLineArtMap ? 0.95 : 0.8} />
+              </>
+            )}
             
             {drawLabel && (() => {
               const finalCx = poly.center.x + (override.dx || 0);

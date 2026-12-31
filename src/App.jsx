@@ -54,6 +54,8 @@ export default function App() {
   const [localPmtilesFile, setLocalPmtilesFile] = useState(null);
   const [showPmtilesSettings, setShowPmtilesSettings] = useState(false);
   const [enhanceLineArt, setEnhanceLineArt] = useState(true);
+  const [lineArtOpacity, setLineArtOpacity] = useState(0.5);
+  const [gsiOpacity, setGsiOpacity] = useState(0.8);
 
   const updatePmtilesUrl = useCallback((key, value) => {
     setPmtilesUrls((prev) => {
@@ -789,10 +791,23 @@ export default function App() {
   const hasData = data.lines.length > 0 || history.length > 0;
   const labelFontSize = (baseW / 150) * labelScale * 0.72;
   const isTiffColor = showBgImages && bgImages.length > 0 && bgImages[bgImages.length - 1].isColor;
-  const strokeColor = showMap ? (mapType === 'seamlessphoto' ? "#ffff00" : mapType === 'std' ? "#dc2626" : "#ef4444") : (isTiffColor ? "#ffff00" : "#2563eb");
-  const baseLinePath = useMemo(() => data.lines.map(line => `M ${line[0].x} ${line[0].y} ` + line.slice(1).map(p => `L ${p.x} ${p.y}`).join(' ')).join(' '), [data.lines]);
   const activeMapMeta = MAP_LAYER_META[mapType] || MAP_LAYER_META.pale;
   const isPmtilesLayer = activeMapMeta.kind === 'pmtiles' || activeMapMeta.kind === 'pmtiles_local';
+  const isLineArtMap = showMap && activeMapMeta.isLineArt;
+  const activeMapOpacity = activeMapMeta.isLineArt ? lineArtOpacity : gsiOpacity;
+  const setActiveMapOpacity = activeMapMeta.isLineArt ? setLineArtOpacity : setGsiOpacity;
+  const strokeColor = showMap
+    ? mapType === 'seamlessphoto'
+      ? '#ffff00'
+      : activeMapMeta.isLineArt
+        ? '#2563eb'
+        : mapType === 'std'
+          ? '#dc2626'
+          : '#ef4444'
+    : isTiffColor
+      ? '#ffff00'
+      : '#2563eb';
+  const baseLinePath = useMemo(() => data.lines.map(line => `M ${line[0].x} ${line[0].y} ` + line.slice(1).map(p => `L ${p.x} ${p.y}`).join(' ')).join(' '), [data.lines]);
   const tileGroupFilter =
     activeMapMeta.isLineArt && enhanceLineArt && mapRenderZ > 0
       ? mapRenderZ <= 16
@@ -953,24 +968,28 @@ export default function App() {
                 </pattern>
                 <filter id="kihonzu-darken-mid" colorInterpolationFilters="sRGB">
                   <feComponentTransfer>
-                    <feFuncR type="gamma" amplitude="1" exponent="2.2" offset="0" />
-                    <feFuncG type="gamma" amplitude="1" exponent="2.2" offset="0" />
-                    <feFuncB type="gamma" amplitude="1" exponent="2.2" offset="0" />
+                    <feFuncR type="gamma" amplitude="1" exponent="1.5" offset="0" />
+                    <feFuncG type="gamma" amplitude="1" exponent="1.5" offset="0" />
+                    <feFuncB type="gamma" amplitude="1" exponent="1.5" offset="0" />
                   </feComponentTransfer>
                 </filter>
                 <filter id="kihonzu-darken-far" colorInterpolationFilters="sRGB">
                   <feComponentTransfer>
-                    <feFuncR type="gamma" amplitude="1" exponent="3.5" offset="0" />
-                    <feFuncG type="gamma" amplitude="1" exponent="3.5" offset="0" />
-                    <feFuncB type="gamma" amplitude="1" exponent="3.5" offset="0" />
+                    <feFuncR type="gamma" amplitude="1" exponent="2.1" offset="0" />
+                    <feFuncG type="gamma" amplitude="1" exponent="2.1" offset="0" />
+                    <feFuncB type="gamma" amplitude="1" exponent="2.1" offset="0" />
                   </feComponentTransfer>
                 </filter>
                 {activeDeco && <filter id="glow"><feGaussianBlur stdDeviation={viewBox.w/300} result="coloredBlur"/><feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>}
               </defs>
               <rect x={viewBox.x - viewBox.w} y={viewBox.y - viewBox.h} width={viewBox.w * 3} height={viewBox.h * 3} fill="url(#grid)" pointerEvents="none" />
               
+              {isLineArtMap && (
+                <rect x={viewBox.x - viewBox.w} y={viewBox.y - viewBox.h} width={viewBox.w * 3} height={viewBox.h * 3} fill="#ffffff" pointerEvents="none" />
+              )}
+
               {showMap && mapTiles.length > 0 && (
-                <g filter={tileGroupFilter} className={activeMapMeta.isLineArt ? 'opacity-95' : 'opacity-80'} pointerEvents="none">
+                <g filter={tileGroupFilter} opacity={activeMapOpacity} pointerEvents="none">
                   {mapTiles.map(tile => (
                     <image
                       key={tile.key}
@@ -989,7 +1008,28 @@ export default function App() {
                 <image key={idx} href={bg.dataUrl} width={bg.width} height={bg.height} transform={`matrix(${bg.matrix.join(',')})`} />
               ))}
 
-              <path d={baseLinePath} fill="none" stroke={strokeColor} strokeWidth={viewBox.w / (showMap ? 800 : 1000)} strokeLinejoin="round" pointerEvents="none" opacity={showMap ? 0.7 : 0.8} />
+              {isLineArtMap && (
+                <path
+                  d={baseLinePath}
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth={(viewBox.w / 600) * 2.4}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  pointerEvents="none"
+                  opacity={0.85}
+                />
+              )}
+              <path
+                d={baseLinePath}
+                fill="none"
+                stroke={strokeColor}
+                strokeWidth={viewBox.w / (isLineArtMap ? 600 : showMap ? 800 : 1000)}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                pointerEvents="none"
+                opacity={isLineArtMap ? 0.95 : showMap ? 0.7 : 0.8}
+              />
 
               <FreeTextLayer 
                 currentFreeTexts={currentFreeTexts} 
@@ -1024,6 +1064,7 @@ export default function App() {
                 mode={mode} 
                 mapType={mapType} 
                 showMap={showMap} 
+                isLineArtMap={isLineArtMap}
                 setHoveredPolygon={setHoveredPolygon} 
                 handlePolygonClick={handlePolygonClick} 
                 handleChibanLabelMouseDown={handleChibanLabelMouseDown} 
@@ -1062,31 +1103,49 @@ export default function App() {
                   </>
                 )}
                 {showMap && (
-                  <div className="bg-white px-3 py-2 rounded-lg shadow-md border border-neutral-200 flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-neutral-500" />
-                    <select value={mapType} onChange={e => setMapType(e.target.value)} className="bg-transparent text-sm font-medium text-neutral-700 outline-none cursor-pointer">
-                      <option value="pale">{MAP_LAYER_META.pale.label}</option>
-                      <option value="std">{MAP_LAYER_META.std.label}</option>
-                      <option value="seamlessphoto">{MAP_LAYER_META.seamlessphoto.label}</option>
-                      <option value="shinrin_kihonzu">{MAP_LAYER_META.shinrin_kihonzu.label}</option>
-                      <option value="old_kihonzu">{MAP_LAYER_META.old_kihonzu.label}</option>
-                      <option value="local_pmtiles">
-                        {localPmtilesFile ? `${MAP_LAYER_META.local_pmtiles.label} (${localPmtilesFile.name})` : MAP_LAYER_META.local_pmtiles.label}
-                      </option>
-                    </select>
-                    {isPmtilesLayer && tileLoading && (
-                      <Loader2 className="w-4 h-4 text-indigo-500 animate-spin shrink-0" />
-                    )}
-                    {isPmtilesLayer && (
-                      <button
-                        onClick={() => { setShowPmtilesSettings(!showPmtilesSettings); setShowBgManager(false); }}
-                        className={`p-1 rounded transition-colors ${showPmtilesSettings ? 'bg-indigo-100 text-indigo-700' : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-700'}`}
-                        title="森林基本図(PMTiles)のURL・ローカル読込設定"
-                      >
-                        <Settings className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
+                  <>
+                    <div className="bg-white px-3 py-2 rounded-lg shadow-md border border-neutral-200 flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-neutral-500" />
+                      <select value={mapType} onChange={e => setMapType(e.target.value)} className="bg-transparent text-sm font-medium text-neutral-700 outline-none cursor-pointer">
+                        <option value="pale">{MAP_LAYER_META.pale.label}</option>
+                        <option value="std">{MAP_LAYER_META.std.label}</option>
+                        <option value="seamlessphoto">{MAP_LAYER_META.seamlessphoto.label}</option>
+                        <option value="shinrin_kihonzu">{MAP_LAYER_META.shinrin_kihonzu.label}</option>
+                        <option value="old_kihonzu">{MAP_LAYER_META.old_kihonzu.label}</option>
+                        <option value="local_pmtiles">
+                          {localPmtilesFile ? `${MAP_LAYER_META.local_pmtiles.label} (${localPmtilesFile.name})` : MAP_LAYER_META.local_pmtiles.label}
+                        </option>
+                      </select>
+                      {isPmtilesLayer && tileLoading && (
+                        <Loader2 className="w-4 h-4 text-indigo-500 animate-spin shrink-0" />
+                      )}
+                      {isPmtilesLayer && (
+                        <button
+                          onClick={() => { setShowPmtilesSettings(!showPmtilesSettings); setShowBgManager(false); }}
+                          className={`p-1 rounded transition-colors ${showPmtilesSettings ? 'bg-indigo-100 text-indigo-700' : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-700'}`}
+                          title="森林基本図(PMTiles)のURL・ローカル読込設定"
+                        >
+                          <Settings className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="bg-white px-3 py-2 rounded-lg shadow-md border border-neutral-200 flex items-center gap-2">
+                      <span className="text-xs font-medium text-neutral-500 whitespace-nowrap">背景の濃さ</span>
+                      <input
+                        type="range"
+                        min="0.15"
+                        max="1"
+                        step="0.05"
+                        value={activeMapOpacity}
+                        onChange={(e) => setActiveMapOpacity(parseFloat(e.target.value))}
+                        className="w-20 accent-indigo-600 cursor-pointer"
+                        title="背景地図の不透明度を調整"
+                      />
+                      <span className="text-xs font-mono text-neutral-600 w-8 text-right">
+                        {Math.round(activeMapOpacity * 100)}%
+                      </span>
+                    </div>
+                  </>
                 )}
               </div>
 
