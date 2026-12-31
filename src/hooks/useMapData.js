@@ -18,6 +18,7 @@ export function useMapData({
   setSelectedPolygons,
   setDrawingPts,
   setShowMap,
+  setMapType,
   setMode,
   setShowResetConfirm,
   setBgImages
@@ -163,8 +164,9 @@ export function useMapData({
     setHistory([]); setHistoryIndex(-1); setSelectedPolygons([]); setDrawingPts([]);
     if (setBgImages) setBgImages([]);
     if (setShowResetConfirm) setShowResetConfirm(false); 
-    setShowMap(false);
-  }, [setHistory, setHistoryIndex, setSelectedPolygons, setDrawingPts, setShowResetConfirm, setShowMap, setBgImages]);
+    setShowMap(true);
+    if (setMapType) setMapType('shinrin_kihonzu');
+  }, [setHistory, setHistoryIndex, setSelectedPolygons, setDrawingPts, setShowResetConfirm, setShowMap, setMapType, setBgImages]);
 
   useEffect(() => {
     if (data.boundingBox && historyLength > 0) {

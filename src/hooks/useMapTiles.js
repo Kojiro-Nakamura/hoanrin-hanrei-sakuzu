@@ -49,7 +49,7 @@ export const useMapTiles = (
 
   useEffect(() => {
     setTileError(null);
-    if (!showMap || !isPmtiles || !activeSourceKey) {
+    if (!showMap || !safeCoordinateSystem || !isPmtiles || !activeSourceKey) {
       setHeaderInfo(null);
       setTileLoading(false);
       lastVisibleRef.current = { sourceKey: '', tiles: [], renderZ: 0 };
@@ -96,7 +96,7 @@ export const useMapTiles = (
     return () => {
       cancelled = true;
     };
-  }, [showMap, isPmtiles, activeSourceKey, activeLocalFile, hasInvalidRemoteUrl, meta.kind]);
+  }, [showMap, safeCoordinateSystem, isPmtiles, activeSourceKey, activeLocalFile, hasInvalidRemoteUrl, meta.kind]);
 
   const tilePlan = useMemo(() => {
     if (!showMap || !safeCoordinateSystem || (isPmtiles && (!activeSourceKey || hasInvalidRemoteUrl))) {

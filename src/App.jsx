@@ -33,9 +33,9 @@ export default function App() {
   const [drawingPts, setDrawingPts] = useState([]);
   const [mouseSvgPt, setMouseSvgPt] = useState(null);
   const [snappedPt, setSnappedPt] = useState(null);
-  const [showMap, setShowMap] = useState(false);
+  const [showMap, setShowMap] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
-  const [mapType, setMapType] = useState('seamlessphoto');
+  const [mapType, setMapType] = useState('shinrin_kihonzu');
   const [selectedPolygons, setSelectedPolygons] = useState([]);
   const [hoveredPolygon, setHoveredPolygon] = useState(null);
   const [bgImages, setBgImages] = useState([]);
@@ -251,8 +251,9 @@ export default function App() {
     data, loading, setLoading, error, dbMessage, setDbMessage, hasSavedData, setError, loadFile, startFreehandDraw, confirmReset, handleLoadSavedData
   } = useMapData({
     currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides, currentFreeTexts, bgImages, historyLength: history.length,
-    commitChange, fitToBoundingBox, setHistory, setHistoryIndex, setSelectedPolygons, setDrawingPts, setShowMap, setMode, setShowResetConfirm, setBgImages
+    commitChange, fitToBoundingBox, setHistory, setHistoryIndex, setSelectedPolygons, setDrawingPts, setShowMap, setMapType, setMode, setShowResetConfirm, setBgImages
   });
+  const isMapActive = showMap && Boolean(data.coordinateSystem);
   const combinedBoundingBox = useMemo(() => {
     let box = data?.boundingBox;
     if (bgImages.length > 0) {
@@ -279,7 +280,7 @@ export default function App() {
     tileLoading,
     tileError,
     missingUrl: pmtilesMissingUrl,
-  } = useMapTiles(viewBox, showMap, data?.coordinateSystem || null, mapType, containerRef, {
+  } = useMapTiles(viewBox, isMapActive, data?.coordinateSystem || null, mapType, containerRef, {
     pmtilesUrls,
     localPmtilesFile,
   });
@@ -814,10 +815,10 @@ export default function App() {
   const isTiffColor = showBgImages && bgImages.length > 0 && bgImages[bgImages.length - 1].isColor;
   const activeMapMeta = MAP_LAYER_META[sanitizeMapType(mapType)] || MAP_LAYER_META.pale;
   const isPmtilesLayer = activeMapMeta.kind === 'pmtiles' || activeMapMeta.kind === 'pmtiles_local';
-  const isLineArtMap = showMap && activeMapMeta.isLineArt;
+  const isLineArtMap = isMapActive && activeMapMeta.isLineArt;
   const activeMapOpacity = activeMapMeta.isLineArt ? lineArtOpacity : gsiOpacity;
   const setActiveMapOpacity = activeMapMeta.isLineArt ? setLineArtOpacity : setGsiOpacity;
-  const strokeColor = showMap
+  const strokeColor = isMapActive
     ? mapType === 'seamlessphoto'
       ? '#ffff00'
       : activeMapMeta.isLineArt
@@ -1009,7 +1010,7 @@ export default function App() {
                 <rect x={viewBox.x - viewBox.w} y={viewBox.y - viewBox.h} width={viewBox.w * 3} height={viewBox.h * 3} fill="#ffffff" pointerEvents="none" />
               )}
 
-              {showMap && mapTiles.length > 0 && (
+              {isMapActive && mapTiles.length > 0 && (
                 <g filter={tileGroupFilter} opacity={activeMapOpacity} pointerEvents="none">
                   {mapTiles.map(tile => (
                     <image
@@ -1047,11 +1048,11 @@ export default function App() {
                 d={baseLinePath}
                 fill="none"
                 stroke={strokeColor}
-                strokeWidth={viewBox.w / (isLineArtMap ? 600 : showMap ? 800 : 1000)}
+                strokeWidth={viewBox.w / (isLineArtMap ? 600 : isMapActive ? 800 : 1000)}
                 strokeLinejoin="round"
                 strokeLinecap="round"
                 pointerEvents="none"
-                opacity={isLineArtMap ? 0.95 : showMap ? 0.7 : 0.8}
+                opacity={isLineArtMap ? 0.95 : isMapActive ? 0.7 : 0.8}
               />
 
               <PolygonLayer 
@@ -1061,7 +1062,7 @@ export default function App() {
                 viewBox={viewBox} 
                 strokeColor={strokeColor} 
                 mode={mode} 
-                showMap={showMap} 
+                showMap={isMapActive} 
                 isLineArtMap={isLineArtMap}
                 setHoveredPolygon={setHoveredPolygon} 
                 handlePolygonClick={handlePolygonClick} 
@@ -1089,7 +1090,7 @@ export default function App() {
                 selectedDeco={selectedDeco} 
                 mode={mode} 
                 mapType={mapType} 
-                showMap={showMap} 
+                showMap={isMapActive} 
                 handleChibanLabelMouseDown={handleChibanLabelMouseDown} 
               />
               <RegionLabelLayer 
@@ -1124,14 +1125,14 @@ export default function App() {
             <div className="absolute top-4 left-4 flex flex-col gap-2 pointer-events-auto z-10">
               <div className="flex items-center gap-2">
                 <button onClick={() => fitToBoundingBox(combinedBoundingBox)} className="p-2.5 rounded-lg shadow-md hover:bg-neutral-50 text-neutral-700 transition-colors border border-neutral-200 bg-white" title="全体を表示"><Maximize className="w-5 h-5" /></button>
-                <button onClick={() => setShowMap(!showMap)} disabled={!data.coordinateSystem} className={`p-2.5 rounded-lg shadow-md transition-colors border border-neutral-200 ${showMap ? 'bg-indigo-100 text-indigo-700' : 'bg-white text-neutral-700'} ${!data.coordinateSystem && 'opacity-50'}`} title="背景地図（地理院・森林基本図）"><Globe className="w-5 h-5" /></button>
+                <button onClick={() => setShowMap(!showMap)} disabled={!data.coordinateSystem} className={`p-2.5 rounded-lg shadow-md transition-colors border border-neutral-200 ${isMapActive ? 'bg-indigo-100 text-indigo-700' : 'bg-white text-neutral-700'} ${!data.coordinateSystem && 'opacity-50'}`} title="背景地図（地理院・森林基本図）"><Globe className="w-5 h-5" /></button>
                 {bgImages.length > 0 && (
                   <>
                     <button onClick={() => setShowBgImages(!showBgImages)} className={`p-2.5 rounded-lg shadow-md transition-colors border border-neutral-200 ${showBgImages ? 'bg-emerald-100 text-emerald-700' : 'bg-white text-neutral-700'}`} title="TIF背景表示"><Image className="w-5 h-5" /></button>
                     <button onClick={() => { setShowBgManager(!showBgManager); setShowPmtilesSettings(false); }} className={`p-2.5 rounded-lg shadow-md transition-colors border border-neutral-200 ${showBgManager ? 'bg-amber-100 text-amber-700' : 'bg-white text-neutral-700'}`} title="TIF背景の管理・削除"><Settings className="w-5 h-5" /></button>
                   </>
                 )}
-                {showMap && (
+                {isMapActive && (
                   <>
                     <div className="bg-white px-3 py-2 rounded-lg shadow-md border border-neutral-200 flex items-center gap-2">
                       <Layers className="w-4 h-4 text-neutral-500" />
@@ -1178,7 +1179,7 @@ export default function App() {
                 )}
               </div>
 
-              {showMap && pmtilesMissingUrl && !showPmtilesSettings && (
+              {isMapActive && pmtilesMissingUrl && !showPmtilesSettings && (
                 <div className="bg-amber-50/95 backdrop-blur border border-amber-200 text-amber-800 px-3 py-2 rounded-lg shadow-md flex items-center gap-2 text-xs">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   {mapType === 'local_pmtiles' ? (
@@ -1205,7 +1206,7 @@ export default function App() {
                 </div>
               )}
 
-              {showMap && tileError && (
+              {isMapActive && tileError && (
                 <div className="bg-red-50/95 backdrop-blur border border-red-200 text-red-700 px-3 py-2 rounded-lg shadow-md flex items-center gap-2 text-xs max-w-[360px]">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span className="flex-1">{tileError}</span>
@@ -1347,7 +1348,7 @@ export default function App() {
               onHoverGroup={setHoveredGroupId} onHoverPolygon={setHoveredPolygon} freeTextType={freeTextType} setFreeTextType={setFreeTextType} freeText1={freeText1} setFreeText1={setFreeText1} freeText2={freeText2} setFreeText2={setFreeText2} />
 
             <div className="absolute bottom-6 right-6 flex flex-col items-end gap-1 pointer-events-none z-10">
-              {showMap && (
+              {isMapActive && (
                 <div className="bg-white/80 backdrop-blur px-2 py-1 rounded shadow-sm text-[10px] text-neutral-600 pointer-events-auto">
                   {activeMapMeta.attributionUrl ? (
                     <a href={activeMapMeta.attributionUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
