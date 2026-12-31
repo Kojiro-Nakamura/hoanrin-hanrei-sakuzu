@@ -59,8 +59,12 @@ export const PMTILES_STORAGE_KEY = 'hoanrin_pmtiles_urls_v1';
 
 // Cloudflare R2 の公開URLを設定（.env の VITE_PMTILES_* または直接文字列を記入）
 export const DEFAULT_PMTILES_URLS = {
-  shinrin_kihonzu: import.meta.env.VITE_PMTILES_SHINRIN_URL || '',
-  old_kihonzu: import.meta.env.VITE_PMTILES_OLD_KIHONZU_URL || '',
+  shinrin_kihonzu:
+    import.meta.env.VITE_PMTILES_SHINRIN_URL ||
+    'https://pub-08f1c85985a34ec38392042221ffaa02.r2.dev/shinrin_kihonzu.pmtiles',
+  old_kihonzu:
+    import.meta.env.VITE_PMTILES_OLD_KIHONZU_URL ||
+    'https://pub-08f1c85985a34ec38392042221ffaa02.r2.dev/old_kihonzu.pmtiles',
 };
 
 export const MAP_LAYER_META = {
