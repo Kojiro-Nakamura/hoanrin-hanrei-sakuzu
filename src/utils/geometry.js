@@ -8,6 +8,26 @@ export const tile2lat = (y, z) => {
   return (180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))));
 };
 
+// 3隅(NW, NE, SW の SVG座標)から 256x256 タイル用 SVG matrix(a,b,c,d,e,f) を計算
+// 平面直角座標系とWebメルカトルの子午線収差（傾き）を正確に補正する
+export const computeTileAffineMatrix = (nw, ne, sw, tileSize = 256, pad = 0.004) => {
+  const ux = ne.x - nw.x;
+  const uy = ne.y - nw.y;
+  const vx = sw.x - nw.x;
+  const vy = sw.y - nw.y;
+  const ox = nw.x - pad * ux - pad * vx;
+  const oy = nw.y - pad * uy - pad * vy;
+  const scale = 1 + 2 * pad;
+  return [
+    (ux * scale) / tileSize,
+    (uy * scale) / tileSize,
+    (vx * scale) / tileSize,
+    (vy * scale) / tileSize,
+    ox,
+    oy,
+  ];
+};
+
 export const parsePathToRings = (pathStr) => {
   if (!pathStr) return [];
   const rings = [];

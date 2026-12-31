@@ -1,23 +1,119 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import proj4 from 'proj4';
-import { CS_ORIGINS } from '../constants';
-import { lon2tile, lat2tile, tile2lon, tile2lat } from '../utils/geometry';
+import { CS_ORIGINS, MAP_LAYER_META } from '../constants';
+import { lon2tile, lat2tile, tile2lon, tile2lat, computeTileAffineMatrix } from '../utils/geometry';
+import {
+  getLocalSourceKey,
+  getPmtilesArchive,
+  getCachedPmtilesTile,
+  fetchPmtilesTile,
+} from '../utils/pmtilesManager';
 
-export const useMapTiles = (viewBox, showMap, coordinateSystem, mapType, containerRef) => {
-  const proj4Loaded = true;
+const PMTILE_CONCURRENCY = 12;
+const PMTILE_DEBOUNCE_MS = 80;
+const PMTILE_FLUSH_MS = 70;
 
+export const useMapTiles = (
+  viewBox,
+  showMap,
+  coordinateSystem,
+  mapType,
+  containerRef,
+  { pmtilesUrls = {}, localPmtilesFile = null } = {}
+) => {
+  const meta = MAP_LAYER_META[mapType] || MAP_LAYER_META.pale;
+  const isPmtiles = meta.kind === 'pmtiles' || meta.kind === 'pmtiles_local';
+  const activeLocalFile = meta.kind === 'pmtiles_local' ? localPmtilesFile : null;
+  const activeSourceKey =
+    meta.kind === 'pmtiles'
+      ? (pmtilesUrls[mapType] || '').trim()
+      : meta.kind === 'pmtiles_local'
+        ? getLocalSourceKey(localPmtilesFile)
+        : '';
+  const missingUrl = showMap && isPmtiles && !activeSourceKey;
 
-  return useMemo(() => {
-    if (!showMap || !coordinateSystem || !proj4Loaded || !proj4) return [];
+  const [headerInfo, setHeaderInfo] = useState(null);
+  const [cacheVersion, setCacheVersion] = useState(0);
+  const [tileLoading, setTileLoading] = useState(false);
+  const [tileError, setTileError] = useState(null);
+  const lastVisibleRef = useRef({ sourceKey: '', tiles: [], renderZ: 0 });
+
+  useEffect(() => {
+    setTileError(null);
+    if (!showMap || !isPmtiles || !activeSourceKey) {
+      setHeaderInfo(null);
+      setTileLoading(false);
+      lastVisibleRef.current = { sourceKey: '', tiles: [], renderZ: 0 };
+      return undefined;
+    }
+
+    let cancelled = false;
+    const { headerPromise } = getPmtilesArchive(activeSourceKey, activeLocalFile);
+    headerPromise
+      .then((header) => {
+        if (!cancelled) {
+          setHeaderInfo({
+            sourceKey: activeSourceKey,
+            minZoom: header.minZoom,
+            maxZoom: header.maxZoom,
+            minLon: header.minLon,
+            minLat: header.minLat,
+            maxLon: header.maxLon,
+            maxLat: header.maxLat,
+          });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.error('Failed to read PMTiles header:', err);
+          setHeaderInfo(null);
+          setTileLoading(false);
+          setTileError(
+            meta.kind === 'pmtiles_local'
+              ? 'ローカルPMTilesの読み込みに失敗しました。ファイル形式を確認してください。'
+              : 'PMTilesの読み込みに失敗しました。URLとCloudflare R2のCORS設定を確認してください。'
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showMap, isPmtiles, activeSourceKey, activeLocalFile, meta.kind]);
+
+  const tilePlan = useMemo(() => {
+    if (!showMap || !coordinateSystem || (isPmtiles && !activeSourceKey)) {
+      return { specs: [], renderZ: 0 };
+    }
     const origin = CS_ORIGINS[coordinateSystem];
-    if (!origin) return [];
+    if (!origin) return { specs: [], renderZ: 0 };
     const projStr = `+proj=tmerc +lat_0=${origin[0]} +lon_0=${origin[1]} +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs`;
+
     try {
-      const cx = viewBox.x + viewBox.w / 2, cy = viewBox.y + viewBox.h / 2;
+      const cx = viewBox.x + viewBox.w / 2;
+      const cy = viewBox.y + viewBox.h / 2;
       const [, c_lat] = proj4(projStr, 'WGS84', [cx, -cy]);
       const clientW = containerRef.current?.clientWidth || 800;
-      let z = Math.log2((40075016 * Math.cos(c_lat * Math.PI / 180)) / (256 * (viewBox.w / clientW)));
-      let renderZ = Math.max(2, Math.min(18, Math.round(z)));
+      const z = Math.log2((40075016 * Math.cos((c_lat * Math.PI) / 180)) / (256 * (viewBox.w / clientW)));
+
+      const activeHeader = headerInfo?.sourceKey === activeSourceKey ? headerInfo : null;
+      let minZ = 2;
+      let maxZ = 18;
+      let maxTileCount = 40;
+      let renderZ;
+
+      if (isPmtiles) {
+        minZ = Number.isFinite(activeHeader?.minZoom) ? activeHeader.minZoom : 10;
+        maxZ = Number.isFinite(activeHeader?.maxZoom) ? activeHeader.maxZoom : 18;
+        const dprBoost =
+          typeof window !== 'undefined'
+            ? Math.min(1, Math.log2(Math.min(window.devicePixelRatio || 1, 2)))
+            : 0;
+        renderZ = Math.max(minZ, Math.min(maxZ, Math.round(z + 0.65 + dprBoost * 0.35)));
+        maxTileCount = 120;
+      } else {
+        renderZ = Math.max(minZ, Math.min(maxZ, Math.round(z)));
+      }
 
       let renderMinX = viewBox.x;
       let renderMinY = viewBox.y;
@@ -45,26 +141,197 @@ export const useMapTiles = (viewBox, showMap, coordinateSystem, mapType, contain
       }
 
       const [nw_lon, nw_lat] = proj4(projStr, 'WGS84', [renderMinX, -renderMinY]);
+      const [ne_lon, ne_lat] = proj4(projStr, 'WGS84', [renderMaxX, -renderMinY]);
+      const [sw_lon, sw_lat] = proj4(projStr, 'WGS84', [renderMinX, -renderMaxY]);
       const [se_lon, se_lat] = proj4(projStr, 'WGS84', [renderMaxX, -renderMaxY]);
-      let xMin = lon2tile(Math.min(nw_lon, se_lon), renderZ), xMax = lon2tile(Math.max(nw_lon, se_lon), renderZ);
-      let yMin = lat2tile(Math.max(nw_lat, se_lat), renderZ), yMax = lat2tile(Math.min(nw_lat, se_lat), renderZ);
 
-      if ((xMax - xMin + 1) * (yMax - yMin + 1) > 40) { 
+      const minLon = Math.min(nw_lon, ne_lon, sw_lon, se_lon);
+      const maxLon = Math.max(nw_lon, ne_lon, sw_lon, se_lon);
+      const minLat = Math.min(nw_lat, ne_lat, sw_lat, se_lat);
+      const maxLat = Math.max(nw_lat, ne_lat, sw_lat, se_lat);
+
+      const getTileRange = (zoom) => {
+        const limit = Math.pow(2, zoom) - 1;
+        return {
+          xMin: Math.max(0, Math.min(limit, lon2tile(minLon, zoom))),
+          xMax: Math.max(0, Math.min(limit, lon2tile(maxLon, zoom))),
+          yMin: Math.max(0, Math.min(limit, lat2tile(maxLat, zoom))),
+          yMax: Math.max(0, Math.min(limit, lat2tile(minLat, zoom))),
+        };
+      };
+
+      let { xMin, xMax, yMin, yMax } = getTileRange(renderZ);
+      while ((xMax - xMin + 1) * (yMax - yMin + 1) > maxTileCount && renderZ > minZ) {
         renderZ -= 1;
-        xMin = lon2tile(Math.min(nw_lon, se_lon), renderZ); xMax = lon2tile(Math.max(nw_lon, se_lon), renderZ);
-        yMin = lat2tile(Math.max(nw_lat, se_lat), renderZ); yMax = lat2tile(Math.min(nw_lat, se_lat), renderZ);
+        ({ xMin, xMax, yMin, yMax } = getTileRange(renderZ));
       }
 
-      const tiles = [], ext = mapType === 'seamlessphoto' ? 'jpg' : 'png';
+      const specs = [];
       for (let x = xMin; x <= xMax; x++) {
         for (let y = yMin; y <= yMax; y++) {
-          const [e1, n1] = proj4('WGS84', projStr, [tile2lon(x, renderZ), tile2lat(y, renderZ)]);
-          const [e2, n2] = proj4('WGS84', projStr, [tile2lon(x + 1, renderZ), tile2lat(y + 1, renderZ)]);
-          const bw = Math.abs(e2 - e1), bh = Math.abs(-n2 - -n1);
-          tiles.push({ key: `${renderZ}-${x}-${y}-${mapType}`, url: `https://cyberjapandata.gsi.go.jp/xyz/${mapType}/${renderZ}/${x}/${y}.${ext}`, x: Math.min(e1, e2) - bw * 0.005, y: Math.min(-n1, -n2) - bh * 0.005, w: bw * 1.01, h: bh * 1.01 });
+          const wLon = tile2lon(x, renderZ);
+          const eLon = tile2lon(x + 1, renderZ);
+          const nLat = tile2lat(y, renderZ);
+          const sLat = tile2lat(y + 1, renderZ);
+
+          if (activeHeader) {
+            if (
+              eLon < activeHeader.minLon ||
+              wLon > activeHeader.maxLon ||
+              nLat < activeHeader.minLat ||
+              sLat > activeHeader.maxLat
+            ) {
+              continue;
+            }
+          }
+
+          const [nwE, nwN] = proj4('WGS84', projStr, [wLon, nLat]);
+          const [neE, neN] = proj4('WGS84', projStr, [eLon, nLat]);
+          const [swE, swN] = proj4('WGS84', projStr, [wLon, sLat]);
+
+          const matrix = computeTileAffineMatrix(
+            { x: nwE, y: -nwN },
+            { x: neE, y: -neN },
+            { x: swE, y: -swN },
+            256,
+            0.004
+          );
+
+          specs.push({
+            key: isPmtiles
+              ? `${activeSourceKey}-${renderZ}-${x}-${y}`
+              : `${renderZ}-${x}-${y}-${mapType}`,
+            z: renderZ,
+            x,
+            y,
+            matrix,
+            url: isPmtiles
+              ? null
+              : `https://cyberjapandata.gsi.go.jp/xyz/${mapType}/${renderZ}/${x}/${y}.${meta.ext}`,
+          });
         }
       }
-      return tiles;
-    } catch (e) { return []; }
-  }, [viewBox, showMap, coordinateSystem, proj4Loaded, mapType, containerRef]);
+      return { specs, renderZ };
+    } catch (e) {
+      return { specs: [], renderZ: 0 };
+    }
+  }, [viewBox, showMap, coordinateSystem, mapType, containerRef, isPmtiles, activeSourceKey, meta.ext, headerInfo]);
+
+  useEffect(() => {
+    if (!isPmtiles || !activeSourceKey || tilePlan.specs.length === 0) {
+      setTileLoading(false);
+      return undefined;
+    }
+
+    const missing = tilePlan.specs.filter(
+      (s) => getCachedPmtilesTile(activeSourceKey, s.z, s.x, s.y) === undefined
+    );
+    if (missing.length === 0) {
+      setTileLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let flushTimer = null;
+    let dirty = false;
+
+    const scheduleFlush = () => {
+      dirty = true;
+      if (flushTimer !== null) return;
+      flushTimer = setTimeout(() => {
+        flushTimer = null;
+        if (dirty && !controller.signal.aborted) {
+          dirty = false;
+          setCacheVersion((v) => v + 1);
+        }
+      }, PMTILE_FLUSH_MS);
+    };
+
+    const startTimer = setTimeout(async () => {
+      setTileLoading(true);
+      let nextIdx = 0;
+
+      const worker = async () => {
+        while (nextIdx < missing.length && !controller.signal.aborted) {
+          const spec = missing[nextIdx++];
+          const res = await fetchPmtilesTile(
+            activeSourceKey,
+            spec.z,
+            spec.x,
+            spec.y,
+            activeLocalFile,
+            controller.signal
+          );
+          if (res !== undefined && !controller.signal.aborted) {
+            scheduleFlush();
+          }
+        }
+      };
+
+      try {
+        const poolSize = Math.min(PMTILE_CONCURRENCY, missing.length);
+        await Promise.all(Array.from({ length: poolSize }, () => worker()));
+        if (!controller.signal.aborted) {
+          if (flushTimer !== null) {
+            clearTimeout(flushTimer);
+            flushTimer = null;
+          }
+          setCacheVersion((v) => v + 1);
+          setTileLoading(false);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          console.error('Failed to fetch PMTiles tiles:', err);
+          setTileError(
+            meta.kind === 'pmtiles_local'
+              ? 'ローカルPMTilesのタイル読み込みに失敗しました。'
+              : 'PMTilesタイルの読み込みに失敗しました。URLとCloudflare R2のCORS設定を確認してください。'
+          );
+          setTileLoading(false);
+        }
+      }
+    }, PMTILE_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(startTimer);
+      if (flushTimer !== null) {
+        clearTimeout(flushTimer);
+      }
+      controller.abort();
+    };
+  }, [isPmtiles, activeSourceKey, activeLocalFile, tilePlan, headerInfo, meta.kind]);
+
+  const { tiles, renderZ } = useMemo(() => {
+    if (!isPmtiles) {
+      return { tiles: tilePlan.specs, renderZ: tilePlan.renderZ };
+    }
+    const resolved = [];
+    for (const spec of tilePlan.specs) {
+      const url = getCachedPmtilesTile(activeSourceKey, spec.z, spec.x, spec.y);
+      if (typeof url === 'string' && url.length > 0) {
+        resolved.push({ ...spec, url });
+      }
+    }
+
+    if (resolved.length > 0) {
+      lastVisibleRef.current = {
+        sourceKey: activeSourceKey,
+        tiles: resolved,
+        renderZ: tilePlan.renderZ,
+      };
+      return { tiles: resolved, renderZ: tilePlan.renderZ };
+    }
+
+    if (tileLoading && lastVisibleRef.current.sourceKey === activeSourceKey) {
+      return {
+        tiles: lastVisibleRef.current.tiles,
+        renderZ: lastVisibleRef.current.renderZ,
+      };
+    }
+
+    return { tiles: [], renderZ: tilePlan.renderZ };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPmtiles, tilePlan, activeSourceKey, cacheVersion, tileLoading]);
+
+  return { tiles, renderZ, tileLoading, tileError, missingUrl, headerInfo };
 };

@@ -55,3 +55,56 @@ export const CS_PREFECTURES = [
   { lat: 26.21, lon: 127.68, sys: 15 }
 ];
 
+export const PMTILES_STORAGE_KEY = 'hoanrin_pmtiles_urls_v1';
+
+// Cloudflare R2 の公開URLを設定（.env の VITE_PMTILES_* または直接文字列を記入）
+export const DEFAULT_PMTILES_URLS = {
+  shinrin_kihonzu: import.meta.env.VITE_PMTILES_SHINRIN_URL || '',
+  old_kihonzu: import.meta.env.VITE_PMTILES_OLD_KIHONZU_URL || '',
+};
+
+export const MAP_LAYER_META = {
+  pale: {
+    label: '淡色地図（見やすい）',
+    kind: 'gsi',
+    ext: 'png',
+    attribution: '出典：国土地理院',
+    attributionUrl: 'https://maps.gsi.go.jp/development/ichiran.html',
+    isLineArt: false,
+  },
+  std: {
+    label: '標準地図',
+    kind: 'gsi',
+    ext: 'png',
+    attribution: '出典：国土地理院',
+    attributionUrl: 'https://maps.gsi.go.jp/development/ichiran.html',
+    isLineArt: false,
+  },
+  seamlessphoto: {
+    label: '航空写真',
+    kind: 'gsi',
+    ext: 'jpg',
+    attribution: '出典：国土地理院',
+    attributionUrl: 'https://maps.gsi.go.jp/development/ichiran.html',
+    isLineArt: false,
+  },
+  shinrin_kihonzu: {
+    label: '森林基本図（新）',
+    kind: 'pmtiles',
+    attribution: '出典：和歌山県（森林基本図）',
+    isLineArt: true,
+  },
+  old_kihonzu: {
+    label: '森林基本図（旧）',
+    kind: 'pmtiles',
+    attribution: '出典：和歌山県（旧森林基本図）',
+    isLineArt: true,
+  },
+  local_pmtiles: {
+    label: 'ローカル PMTiles',
+    kind: 'pmtiles_local',
+    attribution: 'ローカル PMTiles',
+    isLineArt: true,
+  },
+};
+

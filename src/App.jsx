@@ -1,12 +1,13 @@
 import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import proj4 from 'proj4';
-import { UploadCloud, Maximize, AlertCircle, Loader2, Move, Globe, Layers, Download, Save, CloudDownload, Hash, Edit3, Undo, Redo, Home, Image, Settings, Trash2 } from 'lucide-react';
+import { UploadCloud, Maximize, AlertCircle, Loader2, Move, Globe, Layers, Download, Save, CloudDownload, Hash, Edit3, Undo, Redo, Home, Image, Settings, Trash2, FolderOpen, X } from 'lucide-react';
 
-import { DB_NAME, DB_VERSION, STORE_NAME, CS_ORIGINS, LINE_STYLES, DECO_PATTERNS } from './constants';
+import { DB_NAME, DB_VERSION, STORE_NAME, CS_ORIGINS, LINE_STYLES, DECO_PATTERNS, PMTILES_STORAGE_KEY, DEFAULT_PMTILES_URLS, MAP_LAYER_META } from './constants';
 import { openDB, saveToDB, loadFromDB } from './utils/db';
 import { lon2tile, lat2tile, tile2lon, tile2lat, parsePathToRings, multiPolyToPath, getBBox, isBBoxIntersect, getClosestPointOnSegment, isPointInside, isPointInPath, getPointInsidePolygon, calculatePolygonCenter, makeThickLinePolygon, signedArea, intersectLinesT, getSegmentIntersection, removeSelfIntersections, splitPolygons, punchHoleInPolygons, getExteriorPathString } from './utils/geometry';
 import { dxfCreateText, dxfCreateCircle, dxfCreateInsert, dxfCreateSolid, dxfCreatePath } from './utils/dxf';
 import { processRingData, offsetRingByEdges, samplePath, generateOffsetRings, generateDecorations, buildConnectedPath, extractExteriorPath, parseMojXml } from './utils/dataProcessing';
+import { clearPmtilesSource, getLocalSourceKey } from './utils/pmtilesManager';
 import { usePanZoom } from './hooks/usePanZoom';
 import { useMapTiles } from './hooks/useMapTiles';
 import { LegendGroup } from './components/LegendGroup';
@@ -38,6 +39,46 @@ export default function App() {
   const [bgImages, setBgImages] = useState([]);
   const [showBgImages, setShowBgImages] = useState(true);
   const [showBgManager, setShowBgManager] = useState(false);
+
+  const [pmtilesUrls, setPmtilesUrls] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PMTILES_STORAGE_KEY) || '{}');
+      return {
+        shinrin_kihonzu: saved.shinrin_kihonzu || DEFAULT_PMTILES_URLS.shinrin_kihonzu || '',
+        old_kihonzu: saved.old_kihonzu || DEFAULT_PMTILES_URLS.old_kihonzu || '',
+      };
+    } catch {
+      return { ...DEFAULT_PMTILES_URLS };
+    }
+  });
+  const [localPmtilesFile, setLocalPmtilesFile] = useState(null);
+  const [showPmtilesSettings, setShowPmtilesSettings] = useState(false);
+  const [enhanceLineArt, setEnhanceLineArt] = useState(true);
+
+  const updatePmtilesUrl = useCallback((key, value) => {
+    setPmtilesUrls((prev) => {
+      const next = { ...prev, [key]: value };
+      try {
+        localStorage.setItem(PMTILES_STORAGE_KEY, JSON.stringify(next));
+      } catch (e) {
+        console.warn('Failed to persist PMTiles URLs:', e);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectLocalPmtiles = useCallback(
+    (file) => {
+      if (!file) return;
+      if (localPmtilesFile) {
+        clearPmtilesSource(getLocalSourceKey(localPmtilesFile));
+      }
+      setLocalPmtilesFile(file);
+      setMapType('local_pmtiles');
+      setShowMap(true);
+    },
+    [localPmtilesFile]
+  );
 
   const toggleFlipBg = (idx, axis) => {
     setBgImages(prev => {
@@ -209,7 +250,16 @@ export default function App() {
     ? (dataBBox.maxX - dataBBox.minX)
     : viewBox.w;
 
-  const mapTiles = useMapTiles(viewBox, showMap, data?.coordinateSystem || null, mapType, containerRef);
+  const {
+    tiles: mapTiles,
+    renderZ: mapRenderZ,
+    tileLoading,
+    tileError,
+    missingUrl: pmtilesMissingUrl,
+  } = useMapTiles(viewBox, showMap, data?.coordinateSystem || null, mapType, containerRef, {
+    pmtilesUrls,
+    localPmtilesFile,
+  });
 
   const {
     handleApplyStyle, handleApplyMegane, handleApplyChimoku, handleRemoveFeatures, handleRemoveGroup, handleUpdateCustomPolygon, regionLabels
@@ -741,6 +791,16 @@ export default function App() {
   const isTiffColor = showBgImages && bgImages.length > 0 && bgImages[bgImages.length - 1].isColor;
   const strokeColor = showMap ? (mapType === 'seamlessphoto' ? "#ffff00" : mapType === 'std' ? "#dc2626" : "#ef4444") : (isTiffColor ? "#ffff00" : "#2563eb");
   const baseLinePath = useMemo(() => data.lines.map(line => `M ${line[0].x} ${line[0].y} ` + line.slice(1).map(p => `L ${p.x} ${p.y}`).join(' ')).join(' '), [data.lines]);
+  const activeMapMeta = MAP_LAYER_META[mapType] || MAP_LAYER_META.pale;
+  const isPmtilesLayer = activeMapMeta.kind === 'pmtiles' || activeMapMeta.kind === 'pmtiles_local';
+  const tileGroupFilter =
+    activeMapMeta.isLineArt && enhanceLineArt && mapRenderZ > 0
+      ? mapRenderZ <= 16
+        ? 'url(#kihonzu-darken-far)'
+        : mapRenderZ === 17
+          ? 'url(#kihonzu-darken-mid)'
+          : undefined
+      : undefined;
 
   
   const renderFreeTexts = () => {
@@ -891,13 +951,39 @@ export default function App() {
                 <pattern id="grid" width={viewBox.w/20} height={viewBox.w/20} patternUnits="userSpaceOnUse">
                   <path d={`M ${viewBox.w/20} 0 L 0 0 0 ${viewBox.w/20}`} fill="none" stroke="rgba(0,0,0,0.05)" strokeWidth={viewBox.w/1000} />
                 </pattern>
+                <filter id="kihonzu-darken-mid" colorInterpolationFilters="sRGB">
+                  <feComponentTransfer>
+                    <feFuncR type="gamma" amplitude="1" exponent="2.2" offset="0" />
+                    <feFuncG type="gamma" amplitude="1" exponent="2.2" offset="0" />
+                    <feFuncB type="gamma" amplitude="1" exponent="2.2" offset="0" />
+                  </feComponentTransfer>
+                </filter>
+                <filter id="kihonzu-darken-far" colorInterpolationFilters="sRGB">
+                  <feComponentTransfer>
+                    <feFuncR type="gamma" amplitude="1" exponent="3.5" offset="0" />
+                    <feFuncG type="gamma" amplitude="1" exponent="3.5" offset="0" />
+                    <feFuncB type="gamma" amplitude="1" exponent="3.5" offset="0" />
+                  </feComponentTransfer>
+                </filter>
                 {activeDeco && <filter id="glow"><feGaussianBlur stdDeviation={viewBox.w/300} result="coloredBlur"/><feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>}
               </defs>
               <rect x={viewBox.x - viewBox.w} y={viewBox.y - viewBox.h} width={viewBox.w * 3} height={viewBox.h * 3} fill="url(#grid)" pointerEvents="none" />
               
-              {showMap && mapTiles.map(tile => (
-                <image key={tile.key} href={tile.url} x={tile.x} y={tile.y} width={tile.w} height={tile.h} preserveAspectRatio="none" className="opacity-80" crossOrigin="anonymous"/>
-              ))}
+              {showMap && mapTiles.length > 0 && (
+                <g filter={tileGroupFilter} className={activeMapMeta.isLineArt ? 'opacity-95' : 'opacity-80'} pointerEvents="none">
+                  {mapTiles.map(tile => (
+                    <image
+                      key={tile.key}
+                      href={tile.url}
+                      width={256}
+                      height={256}
+                      transform={`matrix(${tile.matrix.join(',')})`}
+                      preserveAspectRatio="none"
+                      crossOrigin={tile.url?.startsWith('blob:') ? undefined : 'anonymous'}
+                    />
+                  ))}
+                </g>
+              )}
 
               {showBgImages && bgImages.map((bg, idx) => (
                 <image key={idx} href={bg.dataUrl} width={bg.width} height={bg.height} transform={`matrix(${bg.matrix.join(',')})`} />
@@ -968,25 +1054,167 @@ export default function App() {
             <div className="absolute top-4 left-4 flex flex-col gap-2 pointer-events-auto z-10">
               <div className="flex items-center gap-2">
                 <button onClick={() => fitToBoundingBox(combinedBoundingBox)} className="p-2.5 rounded-lg shadow-md hover:bg-neutral-50 text-neutral-700 transition-colors border border-neutral-200 bg-white" title="全体を表示"><Maximize className="w-5 h-5" /></button>
-                <button onClick={() => setShowMap(!showMap)} disabled={!data.coordinateSystem} className={`p-2.5 rounded-lg shadow-md transition-colors border border-neutral-200 ${showMap ? 'bg-indigo-100 text-indigo-700' : 'bg-white text-neutral-700'} ${!data.coordinateSystem && 'opacity-50'}`} title="地理院地図"><Globe className="w-5 h-5" /></button>
+                <button onClick={() => setShowMap(!showMap)} disabled={!data.coordinateSystem} className={`p-2.5 rounded-lg shadow-md transition-colors border border-neutral-200 ${showMap ? 'bg-indigo-100 text-indigo-700' : 'bg-white text-neutral-700'} ${!data.coordinateSystem && 'opacity-50'}`} title="背景地図（地理院・森林基本図）"><Globe className="w-5 h-5" /></button>
                 {bgImages.length > 0 && (
                   <>
                     <button onClick={() => setShowBgImages(!showBgImages)} className={`p-2.5 rounded-lg shadow-md transition-colors border border-neutral-200 ${showBgImages ? 'bg-emerald-100 text-emerald-700' : 'bg-white text-neutral-700'}`} title="TIF背景表示"><Image className="w-5 h-5" /></button>
-                    <button onClick={() => setShowBgManager(!showBgManager)} className={`p-2.5 rounded-lg shadow-md transition-colors border border-neutral-200 ${showBgManager ? 'bg-amber-100 text-amber-700' : 'bg-white text-neutral-700'}`} title="TIF背景の管理・削除"><Settings className="w-5 h-5" /></button>
+                    <button onClick={() => { setShowBgManager(!showBgManager); setShowPmtilesSettings(false); }} className={`p-2.5 rounded-lg shadow-md transition-colors border border-neutral-200 ${showBgManager ? 'bg-amber-100 text-amber-700' : 'bg-white text-neutral-700'}`} title="TIF背景の管理・削除"><Settings className="w-5 h-5" /></button>
                   </>
                 )}
                 {showMap && (
                   <div className="bg-white px-3 py-2 rounded-lg shadow-md border border-neutral-200 flex items-center gap-2">
                     <Layers className="w-4 h-4 text-neutral-500" />
                     <select value={mapType} onChange={e => setMapType(e.target.value)} className="bg-transparent text-sm font-medium text-neutral-700 outline-none cursor-pointer">
-                      <option value="pale">淡色地図（見やすい）</option>
-                      <option value="std">標準地図</option>
-                      <option value="seamlessphoto">航空写真</option>
+                      <option value="pale">{MAP_LAYER_META.pale.label}</option>
+                      <option value="std">{MAP_LAYER_META.std.label}</option>
+                      <option value="seamlessphoto">{MAP_LAYER_META.seamlessphoto.label}</option>
+                      <option value="shinrin_kihonzu">{MAP_LAYER_META.shinrin_kihonzu.label}</option>
+                      <option value="old_kihonzu">{MAP_LAYER_META.old_kihonzu.label}</option>
+                      <option value="local_pmtiles">
+                        {localPmtilesFile ? `${MAP_LAYER_META.local_pmtiles.label} (${localPmtilesFile.name})` : MAP_LAYER_META.local_pmtiles.label}
+                      </option>
                     </select>
+                    {isPmtilesLayer && tileLoading && (
+                      <Loader2 className="w-4 h-4 text-indigo-500 animate-spin shrink-0" />
+                    )}
+                    {isPmtilesLayer && (
+                      <button
+                        onClick={() => { setShowPmtilesSettings(!showPmtilesSettings); setShowBgManager(false); }}
+                        className={`p-1 rounded transition-colors ${showPmtilesSettings ? 'bg-indigo-100 text-indigo-700' : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-700'}`}
+                        title="森林基本図(PMTiles)のURL・ローカル読込設定"
+                      >
+                        <Settings className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
+
+              {showMap && pmtilesMissingUrl && !showPmtilesSettings && (
+                <div className="bg-amber-50/95 backdrop-blur border border-amber-200 text-amber-800 px-3 py-2 rounded-lg shadow-md flex items-center gap-2 text-xs">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  {mapType === 'local_pmtiles' ? (
+                    <label className="font-bold underline cursor-pointer hover:text-amber-900">
+                      ローカルの .pmtiles ファイルを選択
+                      <input
+                        type="file"
+                        accept=".pmtiles"
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files?.[0]) handleSelectLocalPmtiles(e.target.files[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  ) : (
+                    <button
+                      onClick={() => { setShowPmtilesSettings(true); setShowBgManager(false); }}
+                      className="font-bold underline cursor-pointer hover:text-amber-900 text-left"
+                    >
+                      配信URLが未設定です（設定を開く）
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {showMap && tileError && (
+                <div className="bg-red-50/95 backdrop-blur border border-red-200 text-red-700 px-3 py-2 rounded-lg shadow-md flex items-center gap-2 text-xs max-w-[360px]">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span className="flex-1">{tileError}</span>
+                  <button
+                    onClick={() => { setShowPmtilesSettings(true); setShowBgManager(false); }}
+                    className="font-bold underline shrink-0 hover:text-red-900"
+                  >
+                    設定
+                  </button>
+                </div>
+              )}
             </div>
+
+            {showPmtilesSettings && (
+              <div className="absolute top-16 left-4 bg-white p-4 rounded-lg shadow-xl border border-neutral-200 z-20 w-[340px] flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-neutral-800">森林基本図 (PMTiles) 設定</h3>
+                  <button
+                    onClick={() => setShowPmtilesSettings(false)}
+                    className="p-1 text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 rounded transition-colors"
+                    title="閉じる"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs font-medium text-neutral-700">森林基本図（新）URL</span>
+                    <input
+                      type="url"
+                      value={pmtilesUrls.shinrin_kihonzu}
+                      onChange={(e) => updatePmtilesUrl('shinrin_kihonzu', e.target.value)}
+                      placeholder="https://.../shinrin_kihonzu.pmtiles"
+                      className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 rounded focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs font-medium text-neutral-700">森林基本図（旧）URL</span>
+                    <input
+                      type="url"
+                      value={pmtilesUrls.old_kihonzu}
+                      onChange={(e) => updatePmtilesUrl('old_kihonzu', e.target.value)}
+                      placeholder="https://.../old_kihonzu.pmtiles"
+                      className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 rounded focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </label>
+                </div>
+
+                <div className="border-t border-neutral-200 pt-2.5 flex flex-col gap-1.5">
+                  <label className="flex items-center justify-center gap-1.5 w-full px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-md text-xs font-bold cursor-pointer transition-colors">
+                    <FolderOpen className="w-4 h-4" />
+                    <span>ローカル .pmtiles を読み込む（テスト・オフライン用）</span>
+                    <input
+                      type="file"
+                      accept=".pmtiles"
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files?.[0]) handleSelectLocalPmtiles(e.target.files[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {localPmtilesFile && (
+                    <div className="text-[11px] text-neutral-600 truncate px-1" title={localPmtilesFile.name}>
+                      読込中: {localPmtilesFile.name}
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-neutral-200 pt-2.5 flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-xs text-neutral-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={enhanceLineArt}
+                      onChange={(e) => setEnhanceLineArt(e.target.checked)}
+                      className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>引き表示（z17以下）の線画を濃く補正</span>
+                  </label>
+                  {mapRenderZ > 0 && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 bg-neutral-100 text-neutral-600 rounded shrink-0">
+                      z{mapRenderZ}
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-[10px] text-neutral-500 leading-relaxed bg-neutral-50 p-2 rounded border border-neutral-200">
+                  URLはこのブラウザに保存されます。全員の既定値にする場合は{' '}
+                  <code className="font-mono text-neutral-700">src/constants.js</code> の{' '}
+                  <code className="font-mono text-neutral-700">DEFAULT_PMTILES_URLS</code>（または{' '}
+                  <code className="font-mono text-neutral-700">VITE_PMTILES_SHINRIN_URL</code> /{' '}
+                  <code className="font-mono text-neutral-700">VITE_PMTILES_OLD_KIHONZU_URL</code>）に設定してください。
+                </p>
+              </div>
+            )}
 
             {showBgManager && bgImages.length > 0 && (
                 <div className="absolute top-16 left-4 bg-white p-3 rounded-lg shadow-xl border border-neutral-200 z-20 w-[280px]">
@@ -1031,7 +1259,19 @@ export default function App() {
               onHoverGroup={setHoveredGroupId} onHoverPolygon={setHoveredPolygon} freeTextType={freeTextType} setFreeTextType={setFreeTextType} freeText1={freeText1} setFreeText1={setFreeText1} freeText2={freeText2} setFreeText2={setFreeText2} />
 
             <div className="absolute bottom-6 right-6 flex flex-col items-end gap-1 pointer-events-none z-10">
-              {showMap && <div className="bg-white/80 backdrop-blur px-2 py-1 rounded shadow-sm text-[10px] text-neutral-600 pointer-events-auto"><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noreferrer" className="hover:underline">出典：国土地理院</a></div>}
+              {showMap && (
+                <div className="bg-white/80 backdrop-blur px-2 py-1 rounded shadow-sm text-[10px] text-neutral-600 pointer-events-auto">
+                  {activeMapMeta.attributionUrl ? (
+                    <a href={activeMapMeta.attributionUrl} target="_blank" rel="noreferrer" className="hover:underline">
+                      {activeMapMeta.attribution}
+                    </a>
+                  ) : mapType === 'local_pmtiles' && localPmtilesFile ? (
+                    <span>ローカル PMTiles: {localPmtilesFile.name}</span>
+                  ) : (
+                    <span>{activeMapMeta.attribution}</span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
