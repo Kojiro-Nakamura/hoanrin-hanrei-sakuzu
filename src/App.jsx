@@ -22,6 +22,7 @@ import { StartScreen } from './components/StartScreen';
 import { FreeTextLayer } from './components/FreeTextLayer';
 import { RegionLabelLayer } from './components/RegionLabelLayer';
 import { PolygonLayer } from './components/PolygonLayer';
+import { ChibanLabelLayer } from './components/ChibanLabelLayer';
 
 export default function App() {
   const containerRef = useRef(null);
@@ -1031,43 +1032,17 @@ export default function App() {
                 opacity={isLineArtMap ? 0.95 : showMap ? 0.7 : 0.8}
               />
 
-              <FreeTextLayer 
-                currentFreeTexts={currentFreeTexts} 
-                selectedDeco={selectedDeco} 
-                dragDecoOverride={dragDecoOverride} 
-                viewBox={viewBox}
-                baseW={baseW} 
-                mode={mode} 
-                handleFreeTextMouseDown={handleFreeTextMouseDown} 
-              />
-              <RegionLabelLayer 
-                regionLabels={regionLabels} 
-                showLabels={showLabels} 
-                dragRegionOverride={dragRegionOverride} 
-                labelFontSize={labelFontSize} 
-                selectedDeco={selectedDeco} 
-                mode={mode} 
-                viewBox={viewBox} 
-                handleRegionLabelMouseDown={handleRegionLabelMouseDown} 
-              />
               <PolygonLayer 
                 currentPolygons={currentPolygons} 
                 selectedPolygons={selectedPolygons} 
                 hoveredPolygon={hoveredPolygon} 
-                showLabels={showLabels} 
-                dragChibanOverride={dragChibanOverride} 
-                currentChibanOverrides={currentChibanOverrides} 
                 viewBox={viewBox} 
                 strokeColor={strokeColor} 
-                labelFontSize={labelFontSize} 
-                selectedDeco={selectedDeco} 
                 mode={mode} 
-                mapType={mapType} 
                 showMap={showMap} 
                 isLineArtMap={isLineArtMap}
                 setHoveredPolygon={setHoveredPolygon} 
                 handlePolygonClick={handlePolygonClick} 
-                handleChibanLabelMouseDown={handleChibanLabelMouseDown} 
               />
               {currentAppliedGroups.map((group, i) => (
                 <LegendGroup 
@@ -1082,6 +1057,38 @@ export default function App() {
                   isHovered={hoveredGroupId === group.id}
                 />
               ))}
+              <ChibanLabelLayer 
+                currentPolygons={currentPolygons} 
+                showLabels={showLabels} 
+                dragChibanOverride={dragChibanOverride} 
+                currentChibanOverrides={currentChibanOverrides} 
+                viewBox={viewBox} 
+                labelFontSize={labelFontSize} 
+                selectedDeco={selectedDeco} 
+                mode={mode} 
+                mapType={mapType} 
+                showMap={showMap} 
+                handleChibanLabelMouseDown={handleChibanLabelMouseDown} 
+              />
+              <RegionLabelLayer 
+                regionLabels={regionLabels} 
+                showLabels={showLabels} 
+                dragRegionOverride={dragRegionOverride} 
+                labelFontSize={labelFontSize} 
+                selectedDeco={selectedDeco} 
+                mode={mode} 
+                viewBox={viewBox} 
+                handleRegionLabelMouseDown={handleRegionLabelMouseDown} 
+              />
+              <FreeTextLayer 
+                currentFreeTexts={currentFreeTexts} 
+                selectedDeco={selectedDeco} 
+                dragDecoOverride={dragDecoOverride} 
+                viewBox={viewBox}
+                baseW={baseW} 
+                mode={mode} 
+                handleFreeTextMouseDown={handleFreeTextMouseDown} 
+              />
               {renderDrawingLayer()}
             </svg>
 

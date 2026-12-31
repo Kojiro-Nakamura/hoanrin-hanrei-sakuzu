@@ -11,6 +11,8 @@ export const FreeTextLayer = ({
 }) => {
   if (!currentFreeTexts) return null;
 
+  const isInteractive = mode === 'edit_deco';
+
   return (
     <>
       {currentFreeTexts.map((ft) => {
@@ -33,14 +35,16 @@ export const FreeTextLayer = ({
             <g
               key={ft.id}
               transform={`translate(${cx}, ${cy})`}
-              style={{ cursor: mode === 'edit_deco' ? 'move' : 'default', pointerEvents: 'auto' }}
-              onMouseDown={(e) => mode === 'edit_deco' && handleFreeTextMouseDown(e, ft, 'move')}
-              onClick={(e) => e.stopPropagation()}
+              pointerEvents={isInteractive ? 'auto' : 'none'}
+              className="select-none freetext-group"
+              style={{ userSelect: 'none', cursor: isInteractive ? 'move' : 'default' }}
+              onMouseDown={(e) => { if (isInteractive) handleFreeTextMouseDown(e, ft, 'move'); }}
+              onClick={(e) => { if (isInteractive) e.stopPropagation(); }}
             >
               <rect x={-boxWidth / 2} y={-boxHeight / 2} width={boxWidth} height={boxHeight} fill="#ffffff" stroke={isSelected ? "#10b981" : "#3f3f46"} strokeWidth={sw} strokeDasharray={isSelected ? `${sw * 2} ${sw * 2}` : "none"} />
               <text x={0} y={fSize * 0.35} fill="#3f3f46" fontSize={fSize} fontWeight="bold" textAnchor="middle" pointerEvents="none">{ft.text1}</text>
-              {isSelected && mode === 'edit_deco' && (
-                <circle cx={boxWidth / 2} cy={-boxHeight / 2} r={fSize * 0.3} fill="white" stroke="#10b981" strokeWidth={sw} style={{ cursor: 'ne-resize' }} onMouseDown={(e) => { e.stopPropagation(); handleFreeTextMouseDown(e, ft, 'scale'); }} />
+              {isSelected && isInteractive && (
+                <circle cx={boxWidth / 2} cy={-boxHeight / 2} r={fSize * 0.3} fill="white" stroke="#10b981" strokeWidth={sw} style={{ cursor: 'ne-resize' }} pointerEvents="auto" onMouseDown={(e) => { e.stopPropagation(); handleFreeTextMouseDown(e, ft, 'scale'); }} />
               )}
             </g>
           );
@@ -65,17 +69,19 @@ export const FreeTextLayer = ({
             <g
               key={ft.id}
               transform={`translate(${cx}, ${cy})`}
-              style={{ cursor: mode === 'edit_deco' ? 'move' : 'default', pointerEvents: 'auto' }}
-              onMouseDown={(e) => mode === 'edit_deco' && handleFreeTextMouseDown(e, ft, 'move')}
-              onClick={(e) => e.stopPropagation()}
+              pointerEvents={isInteractive ? 'auto' : 'none'}
+              className="select-none freetext-group"
+              style={{ userSelect: 'none', cursor: isInteractive ? 'move' : 'default' }}
+              onMouseDown={(e) => { if (isInteractive) handleFreeTextMouseDown(e, ft, 'move'); }}
+              onClick={(e) => { if (isInteractive) e.stopPropagation(); }}
             >
               <rect x={rectX} y={rectY} width={rectW} height={rectH} fill="#ffffff" stroke={isSelected ? "#10b981" : "#3f3f46"} strokeWidth={sw} strokeDasharray={isSelected ? `${sw * 2} ${sw * 2}` : "none"} />
               <circle cx={circleCx} cy={0} r={circleR} fill="none" stroke={isSelected ? "#10b981" : "#3f3f46"} strokeWidth={sw} strokeDasharray={isSelected ? `${sw * 2} ${sw * 2}` : "none"} />
               <text x={circleCx} y={fSize * 0.05} fontSize={fSize * 0.75} fill="#3f3f46" fontWeight="bold" textAnchor="middle" dominantBaseline="central" pointerEvents="none">{chimoku ? chimoku.charAt(0) : ''}</text>
               <text x={textStartX} y={fSize * 0.05} fontSize={fSize} fill="#3f3f46" fontWeight="bold" textAnchor="start" dominantBaseline="central" pointerEvents="none">{chiban}</text>
 
-              {isSelected && mode === 'edit_deco' && (
-                <circle cx={rectX + rectW} cy={rectY} r={fSize * 0.3} fill="white" stroke="#10b981" strokeWidth={sw} style={{ cursor: 'ne-resize' }} onMouseDown={(e) => { e.stopPropagation(); handleFreeTextMouseDown(e, ft, 'scale'); }} />
+              {isSelected && isInteractive && (
+                <circle cx={rectX + rectW} cy={rectY} r={fSize * 0.3} fill="white" stroke="#10b981" strokeWidth={sw} style={{ cursor: 'ne-resize' }} pointerEvents="auto" onMouseDown={(e) => { e.stopPropagation(); handleFreeTextMouseDown(e, ft, 'scale'); }} />
               )}
             </g>
           );
