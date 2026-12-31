@@ -24,7 +24,7 @@ export const useMapTiles = (
   coordinateSystem,
   mapType,
   containerRef,
-  { pmtilesUrls = {}, localPmtilesFile = null } = {}
+  { pmtilesUrls = {}, localPmtilesFile = null, cacheEpoch = 0 } = {}
 ) => {
   const safeMapType = sanitizeMapType(mapType);
   const safeCoordinateSystem = sanitizeCoordinateSystem(coordinateSystem);
@@ -46,9 +46,16 @@ export const useMapTiles = (
   const [tileLoading, setTileLoading] = useState(false);
   const [tileError, setTileError] = useState(null);
   const lastVisibleRef = useRef({ sourceKey: '', tiles: [], renderZ: 0 });
+  const prevCacheEpochRef = useRef(cacheEpoch);
 
   useEffect(() => {
     setTileError(null);
+    if (prevCacheEpochRef.current !== cacheEpoch) {
+      prevCacheEpochRef.current = cacheEpoch;
+      lastVisibleRef.current = { sourceKey: '', tiles: [], renderZ: 0 };
+      setHeaderInfo(null);
+      setCacheVersion((v) => v + 1);
+    }
     if (!showMap || !safeCoordinateSystem || !isPmtiles || !activeSourceKey) {
       setHeaderInfo(null);
       setTileLoading(false);
@@ -77,6 +84,7 @@ export const useMapTiles = (
             minLat: header.minLat,
             maxLon: header.maxLon,
             maxLat: header.maxLat,
+            _fromCache: Boolean(header._fromCache),
           });
         }
       })
@@ -96,7 +104,7 @@ export const useMapTiles = (
     return () => {
       cancelled = true;
     };
-  }, [showMap, safeCoordinateSystem, isPmtiles, activeSourceKey, activeLocalFile, hasInvalidRemoteUrl, meta.kind]);
+  }, [showMap, safeCoordinateSystem, isPmtiles, activeSourceKey, activeLocalFile, hasInvalidRemoteUrl, meta.kind, cacheEpoch]);
 
   const tilePlan = useMemo(() => {
     if (!showMap || !safeCoordinateSystem || (isPmtiles && (!activeSourceKey || hasInvalidRemoteUrl))) {
@@ -268,44 +276,53 @@ export const useMapTiles = (
       setTileLoading(true);
       let nextIdx = 0;
 
+      let hadSuccess = false;
+      let hadError = false;
+      let lastErr = null;
+
       const worker = async () => {
         while (nextIdx < missing.length && !controller.signal.aborted) {
           const spec = missing[nextIdx++];
-          const res = await fetchPmtilesTile(
-            activeSourceKey,
-            spec.z,
-            spec.x,
-            spec.y,
-            activeLocalFile,
-            controller.signal
-          );
-          if (res !== undefined && !controller.signal.aborted) {
-            scheduleFlush();
+          try {
+            const res = await fetchPmtilesTile(
+              activeSourceKey,
+              spec.z,
+              spec.x,
+              spec.y,
+              activeLocalFile,
+              controller.signal
+            );
+            if (res !== undefined && !controller.signal.aborted) {
+              hadSuccess = true;
+              scheduleFlush();
+            }
+          } catch (err) {
+            if (!controller.signal.aborted && err?.name !== 'AbortError') {
+              hadError = true;
+              lastErr = err;
+            }
           }
         }
       };
 
-      try {
-        const poolSize = Math.min(PMTILE_CONCURRENCY, missing.length);
-        await Promise.all(Array.from({ length: poolSize }, () => worker()));
-        if (!controller.signal.aborted) {
-          if (flushTimer !== null) {
-            clearTimeout(flushTimer);
-            flushTimer = null;
-          }
-          setCacheVersion((v) => v + 1);
-          setTileLoading(false);
+      const poolSize = Math.min(PMTILE_CONCURRENCY, missing.length);
+      await Promise.all(Array.from({ length: poolSize }, () => worker()));
+      if (!controller.signal.aborted) {
+        if (flushTimer !== null) {
+          clearTimeout(flushTimer);
+          flushTimer = null;
         }
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          console.error('Failed to fetch PMTiles tiles:', err);
+        if (hadSuccess) {
+          setCacheVersion((v) => v + 1);
+        } else if (hadError && !headerInfo?._fromCache) {
+          console.error('Failed to fetch PMTiles tiles:', lastErr);
           setTileError(
             meta.kind === 'pmtiles_local'
               ? 'ローカルPMTilesのタイル読み込みに失敗しました。'
               : 'PMTilesタイルの読み込みに失敗しました。URLとCloudflare R2のCORS設定を確認してください。'
           );
-          setTileLoading(false);
         }
+        setTileLoading(false);
       }
     }, PMTILE_DEBOUNCE_MS);
 
@@ -316,7 +333,7 @@ export const useMapTiles = (
       }
       controller.abort();
     };
-  }, [isPmtiles, activeSourceKey, activeLocalFile, tilePlan, headerInfo, meta.kind]);
+  }, [isPmtiles, activeSourceKey, activeLocalFile, tilePlan, headerInfo, meta.kind, cacheEpoch]);
 
   const { tiles, renderZ } = useMemo(() => {
     if (!isPmtiles) {
@@ -350,5 +367,13 @@ export const useMapTiles = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPmtiles, tilePlan, activeSourceKey, cacheVersion, tileLoading]);
 
-  return { tiles, renderZ, tileLoading, tileError, missingUrl, headerInfo };
+  return {
+    tiles,
+    renderZ,
+    tileLoading,
+    tileError,
+    missingUrl,
+    headerInfo,
+    isOfflineCache: Boolean(headerInfo?._fromCache),
+  };
 };

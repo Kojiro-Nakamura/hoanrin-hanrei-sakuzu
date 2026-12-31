@@ -1,6 +1,17 @@
 import { PMTiles, FileSource, TileType } from 'pmtiles';
 import { tile2lon, tile2lat } from './geometry';
 import { MAX_TILE_BYTES, isSafePmtilesUrl } from './security';
+import {
+  getPersistedHeader,
+  putPersistedHeader,
+  getPersistedTile,
+  putPersistedTile,
+  clearPersistedSource,
+  clearAllPersistedPmtilesCache,
+  getPmtilesCacheStats,
+} from './pmtilesCache';
+
+export { getPmtilesCacheStats };
 
 const MAX_TILE_CACHE = 600;
 const archiveCache = new Map();
@@ -21,6 +32,18 @@ const tileTypeToMime = (tileType) => {
   }
 };
 
+const clearMemoryTilesForSource = (sourceKey) => {
+  const prefix = `${sourceKey}|`;
+  for (const [key, val] of tileUrlCache.entries()) {
+    if (key.startsWith(prefix)) {
+      if (typeof val === 'string' && val.startsWith('blob:')) {
+        URL.revokeObjectURL(val);
+      }
+      tileUrlCache.delete(key);
+    }
+  }
+};
+
 export const getLocalSourceKey = (file) =>
   file ? `local:${file.name}:${file.size}:${file.lastModified}` : '';
 
@@ -32,11 +55,40 @@ export const getPmtilesArchive = (sourceKey, localFile = null) => {
     return archiveCache.get(sourceKey);
   }
   const pm = localFile ? new PMTiles(new FileSource(localFile)) : new PMTiles(sourceKey);
-  const headerPromise = pm.getHeader().catch((err) => {
-    archiveCache.delete(sourceKey);
-    throw err;
-  });
-  const entry = { pm, headerPromise };
+  const entry = { pm, headerPromise: null, latestHeader: null };
+
+  entry.headerPromise = (async () => {
+    if (localFile) {
+      try {
+        const header = await pm.getHeader();
+        entry.latestHeader = { ...header, _fromCache: false };
+        return entry.latestHeader;
+      } catch (err) {
+        archiveCache.delete(sourceKey);
+        throw err;
+      }
+    }
+
+    const cachedHeader = await getPersistedHeader(sourceKey);
+    try {
+      const freshHeader = await pm.getHeader();
+      if (cachedHeader?.etag && freshHeader.etag && cachedHeader.etag !== freshHeader.etag) {
+        await clearPersistedSource(sourceKey);
+        clearMemoryTilesForSource(sourceKey);
+      }
+      putPersistedHeader(sourceKey, freshHeader);
+      entry.latestHeader = { ...freshHeader, _fromCache: false };
+      return entry.latestHeader;
+    } catch (err) {
+      if (cachedHeader) {
+        entry.latestHeader = { ...cachedHeader, _fromCache: true };
+        return entry.latestHeader;
+      }
+      archiveCache.delete(sourceKey);
+      throw err;
+    }
+  })();
+
   archiveCache.set(sourceKey, entry);
   return entry;
 };
@@ -75,8 +127,8 @@ export async function fetchPmtilesTile(sourceKey, z, x, y, localFile = null, sig
   if (cached !== undefined) return cached;
 
   try {
-    const { pm, headerPromise } = getPmtilesArchive(sourceKey, localFile);
-    const header = await headerPromise;
+    const entry = getPmtilesArchive(sourceKey, localFile);
+    const header = await entry.headerPromise;
     if (signal?.aborted) return undefined;
 
     if (z < header.minZoom || z > header.maxZoom) {
@@ -98,14 +150,42 @@ export async function fetchPmtilesTile(sourceKey, z, x, y, localFile = null, sig
       return null;
     }
 
-    const resp = await pm.getZxy(z, x, y, signal);
+    if (!localFile) {
+      const persisted = await getPersistedTile(tileKey);
+      if (signal?.aborted) return undefined;
+      if (persisted) {
+        const blob = new Blob([persisted.data], { type: persisted.mime });
+        const objUrl = URL.createObjectURL(blob);
+        setCachedTile(tileKey, objUrl);
+        return objUrl;
+      }
+      if (header._fromCache) {
+        return undefined;
+      }
+    }
+
+    const resp = await entry.pm.getZxy(z, x, y, signal);
     if (signal?.aborted) return undefined;
     if (!resp || !resp.data || resp.data.byteLength === 0 || resp.data.byteLength > MAX_TILE_BYTES) {
       setCachedTile(tileKey, null);
       return null;
     }
 
-    const blob = new Blob([resp.data], { type: tileTypeToMime(header.tileType) });
+    const mime = tileTypeToMime(header.tileType);
+    if (!localFile) {
+      const activeHeader = entry.latestHeader || header;
+      if (resp.etag && activeHeader.etag && resp.etag !== activeHeader.etag) {
+        const updatedHeader = { ...activeHeader, etag: resp.etag, _fromCache: false };
+        entry.latestHeader = updatedHeader;
+        entry.headerPromise = Promise.resolve(updatedHeader);
+        clearMemoryTilesForSource(sourceKey);
+        await clearPersistedSource(sourceKey);
+        putPersistedHeader(sourceKey, updatedHeader);
+      }
+      putPersistedTile(sourceKey, tileKey, resp.data.slice(0), mime);
+    }
+
+    const blob = new Blob([resp.data], { type: mime });
     const objUrl = URL.createObjectURL(blob);
     setCachedTile(tileKey, objUrl);
     return objUrl;
@@ -118,13 +198,16 @@ export async function fetchPmtilesTile(sourceKey, z, x, y, localFile = null, sig
 export const clearPmtilesSource = (sourceKey) => {
   if (!sourceKey) return;
   archiveCache.delete(sourceKey);
-  const prefix = `${sourceKey}|`;
-  for (const [key, val] of tileUrlCache.entries()) {
-    if (key.startsWith(prefix)) {
-      if (typeof val === 'string' && val.startsWith('blob:')) {
-        URL.revokeObjectURL(val);
-      }
-      tileUrlCache.delete(key);
+  clearMemoryTilesForSource(sourceKey);
+};
+
+export const clearAllPmtilesCache = async () => {
+  archiveCache.clear();
+  for (const val of tileUrlCache.values()) {
+    if (typeof val === 'string' && val.startsWith('blob:')) {
+      URL.revokeObjectURL(val);
     }
   }
+  tileUrlCache.clear();
+  await clearAllPersistedPmtilesCache();
 };

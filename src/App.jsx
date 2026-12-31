@@ -7,7 +7,7 @@ import { openDB, saveToDB, loadFromDB } from './utils/db';
 import { lon2tile, lat2tile, tile2lon, tile2lat, parsePathToRings, multiPolyToPath, getBBox, isBBoxIntersect, getClosestPointOnSegment, isPointInside, isPointInPath, getPointInsidePolygon, calculatePolygonCenter, makeThickLinePolygon, signedArea, intersectLinesT, getSegmentIntersection, removeSelfIntersections, splitPolygons, punchHoleInPolygons, getExteriorPathString } from './utils/geometry';
 import { dxfCreateText, dxfCreateCircle, dxfCreateInsert, dxfCreateSolid, dxfCreatePath } from './utils/dxf';
 import { processRingData, offsetRingByEdges, samplePath, generateOffsetRings, generateDecorations, buildConnectedPath, extractExteriorPath, parseMojXml } from './utils/dataProcessing';
-import { clearPmtilesSource, getLocalSourceKey } from './utils/pmtilesManager';
+import { clearPmtilesSource, clearAllPmtilesCache, getPmtilesCacheStats, getLocalSourceKey } from './utils/pmtilesManager';
 import { usePanZoom } from './hooks/usePanZoom';
 import { useMapTiles } from './hooks/useMapTiles';
 import { LegendGroup } from './components/LegendGroup';
@@ -57,9 +57,28 @@ export default function App() {
   });
   const [localPmtilesFile, setLocalPmtilesFile] = useState(null);
   const [showPmtilesSettings, setShowPmtilesSettings] = useState(false);
+  const [pmtilesCacheEpoch, setPmtilesCacheEpoch] = useState(0);
+  const [pmtilesCacheStats, setPmtilesCacheStats] = useState(null);
+  const [clearingPmtilesCache, setClearingPmtilesCache] = useState(false);
   const [enhanceLineArt, setEnhanceLineArt] = useState(true);
   const [lineArtOpacity, setLineArtOpacity] = useState(0.5);
   const [gsiOpacity, setGsiOpacity] = useState(0.8);
+
+  const refreshPmtilesCacheStats = useCallback(async () => {
+    const stats = await getPmtilesCacheStats();
+    setPmtilesCacheStats(stats);
+  }, []);
+
+  const handleClearPmtilesCache = useCallback(async () => {
+    setClearingPmtilesCache(true);
+    try {
+      await clearAllPmtilesCache();
+      setPmtilesCacheStats({ count: 0, bytes: 0 });
+      setPmtilesCacheEpoch((prev) => prev + 1);
+    } finally {
+      setClearingPmtilesCache(false);
+    }
+  }, []);
 
   const updatePmtilesUrl = useCallback((key, value) => {
     if (key !== 'shinrin_kihonzu' && key !== 'old_kihonzu') return;
@@ -280,10 +299,22 @@ export default function App() {
     tileLoading,
     tileError,
     missingUrl: pmtilesMissingUrl,
+    isOfflineCache,
   } = useMapTiles(viewBox, isMapActive, data?.coordinateSystem || null, mapType, containerRef, {
     pmtilesUrls,
     localPmtilesFile,
+    cacheEpoch: pmtilesCacheEpoch,
   });
+
+  useEffect(() => {
+    if (!showPmtilesSettings) return undefined;
+    refreshPmtilesCacheStats();
+    if (!tileLoading) {
+      const timer = setTimeout(refreshPmtilesCacheStats, 200);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [showPmtilesSettings, tileLoading, refreshPmtilesCacheStats]);
 
   const {
     handleApplyStyle, handleApplyMegane, handleApplyChimoku, handleRemoveFeatures, handleRemoveGroup, handleUpdateCustomPolygon, regionLabels
@@ -1149,6 +1180,14 @@ export default function App() {
                       {isPmtilesLayer && tileLoading && (
                         <Loader2 className="w-4 h-4 text-indigo-500 animate-spin shrink-0" />
                       )}
+                      {isPmtilesLayer && isOfflineCache && (
+                        <span
+                          className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap shrink-0"
+                          title="サーバーに接続できないため、保存済みキャッシュを表示しています"
+                        >
+                          キャッシュ表示
+                        </span>
+                      )}
                       {isPmtilesLayer && (
                         <button
                           onClick={() => { setShowPmtilesSettings(!showPmtilesSettings); setShowBgManager(false); }}
@@ -1293,6 +1332,38 @@ export default function App() {
                       z{mapRenderZ}
                     </span>
                   )}
+                </div>
+
+                <div className="border-t border-neutral-200 pt-2.5 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-xs font-medium text-neutral-700">オフラインキャッシュ</span>
+                      <span className="text-[11px] font-mono text-neutral-600">
+                        {pmtilesCacheStats === null
+                          ? '集計中...'
+                          : `${pmtilesCacheStats.count}枚 (${
+                              pmtilesCacheStats.bytes <= 0
+                                ? '0 KB'
+                                : pmtilesCacheStats.bytes < 1024 * 1024
+                                  ? `${(pmtilesCacheStats.bytes < 1024 * 10 ? Math.max(0.1, pmtilesCacheStats.bytes / 1024).toFixed(1) : Math.round(pmtilesCacheStats.bytes / 1024))} KB`
+                                  : `${(pmtilesCacheStats.bytes / (1024 * 1024)).toFixed(1)} MB`
+                            })`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleClearPmtilesCache}
+                      disabled={clearingPmtilesCache || !pmtilesCacheStats || pmtilesCacheStats.count === 0}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold transition-colors shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                      title="ブラウザに保存された基本図キャッシュをすべて削除"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{clearingPmtilesCache ? '削除中...' : 'キャッシュ削除'}</span>
+                    </button>
+                  </div>
+                  <span className="text-[10px] text-neutral-500">
+                    一度表示した基本図を自動保存（上限150MB）
+                  </span>
                 </div>
 
                 <p className="text-[10px] text-neutral-500 leading-relaxed bg-neutral-50 p-2 rounded border border-neutral-200">
