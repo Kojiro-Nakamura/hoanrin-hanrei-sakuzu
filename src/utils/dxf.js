@@ -3,14 +3,15 @@ import { sanitizeDxfString } from './security.js';
 const EXPORT_SCALE = 1000.0;
 const safeNum = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
 
-export const dxfCreateText = (text, x, y, height, layer="0", color=7) => {
+export const dxfCreateText = (text, x, y, height, layer="0", color=7, hAlign=1) => {
   const safeText = sanitizeDxfString(text);
   const safeLayer = sanitizeDxfString(layer) || "0";
   const safeColor = Math.trunc(safeNum(color, 7));
+  const safeHAlign = hAlign === 0 || hAlign === 2 ? hAlign : 1;
   const sx = safeNum(x) * EXPORT_SCALE;
   const sy = safeNum(y) * EXPORT_SCALE;
   const sh = safeNum(height) * EXPORT_SCALE;
-  return `  0\r\nTEXT\r\n  8\r\n${safeLayer}\r\n 62\r\n${safeColor}\r\n 10\r\n${sx.toFixed(4)}\r\n 20\r\n${(-sy).toFixed(4)}\r\n 30\r\n0.0\r\n 40\r\n${sh.toFixed(4)}\r\n  1\r\n${safeText}\r\n 72\r\n1\r\n 11\r\n${sx.toFixed(4)}\r\n 21\r\n${(-sy).toFixed(4)}\r\n 31\r\n0.0\r\n 73\r\n2\r\n`; 
+  return `  0\r\nTEXT\r\n  8\r\n${safeLayer}\r\n 62\r\n${safeColor}\r\n 10\r\n${sx.toFixed(4)}\r\n 20\r\n${(-sy).toFixed(4)}\r\n 30\r\n0.0\r\n 40\r\n${sh.toFixed(4)}\r\n  1\r\n${safeText}\r\n 72\r\n${safeHAlign}\r\n 11\r\n${sx.toFixed(4)}\r\n 21\r\n${(-sy).toFixed(4)}\r\n 31\r\n0.0\r\n 73\r\n2\r\n`; 
 };
 
 export const dxfCreateCircle = (cx, cy, r, layer="0", color=7) => {
@@ -91,5 +92,57 @@ export const dxfCreatePath = (pathStr, layer, color, cx = 0, cy = 0, angleDeg = 
   polylines.forEach(poly => {
     res += dxfCreateLines(poly.pts, poly.closed, layer, color);
   });
+  return res;
+};
+
+export const dxfCreateRectSolid = (x, y, w, h, layer="0", color=9) =>
+  dxfCreateSolid(x, y, x, y + h, x + w, y, x + w, y + h, layer, color);
+
+export const dxfCreateFilledCircle = (cx, cy, r, layer="0", color=7, segments=12) => {
+  const safeCx = safeNum(cx);
+  const safeCy = safeNum(cy);
+  const safeR = safeNum(r);
+  if (safeR <= 0) return "";
+  const count = Math.max(6, Math.trunc(safeNum(segments, 12)));
+  let res = dxfCreateCircle(safeCx, safeCy, safeR, layer, color);
+  for (let i = 0; i < count; i++) {
+    const a1 = (i / count) * Math.PI * 2;
+    const a2 = ((i + 1) / count) * Math.PI * 2;
+    const x1 = safeCx + safeR * Math.cos(a1);
+    const y1 = safeCy + safeR * Math.sin(a1);
+    const x2 = safeCx + safeR * Math.cos(a2);
+    const y2 = safeCy + safeR * Math.sin(a2);
+    res += dxfCreateSolid(safeCx, safeCy, x1, y1, x2, y2, x2, y2, layer, color);
+  }
+  return res;
+};
+
+export const dxfCreateDashedLine = (x1, y1, x2, y2, pattern, layer="0", color=7) => {
+  const sx1 = safeNum(x1), sy1 = safeNum(y1), sx2 = safeNum(x2), sy2 = safeNum(y2);
+  const dx = sx2 - sx1, dy = sy2 - sy1;
+  const len = Math.hypot(dx, dy);
+  if (len <= 1e-9 || !Array.isArray(pattern) || pattern.length === 0) return "";
+  const cleanPattern = pattern.filter((v) => Number.isFinite(v) && v > 0);
+  if (cleanPattern.length === 0) return dxfCreateLines([{ x: sx1, y: sy1 }, { x: sx2, y: sy2 }], false, layer, color);
+
+  const ux = dx / len, uy = dy / len;
+  let d = 0, idx = 0, res = "";
+  while (d < len - 1e-9) {
+    const segLen = cleanPattern[idx % cleanPattern.length];
+    const nextD = Math.min(len, d + segLen);
+    if (idx % 2 === 0 && nextD > d) {
+      res += dxfCreateLines(
+        [
+          { x: sx1 + ux * d, y: sy1 + uy * d },
+          { x: sx1 + ux * nextD, y: sy1 + uy * nextD },
+        ],
+        false,
+        layer,
+        color
+      );
+    }
+    d = nextD;
+    idx += 1;
+  }
   return res;
 };

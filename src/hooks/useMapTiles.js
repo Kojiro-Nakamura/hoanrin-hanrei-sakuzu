@@ -24,7 +24,15 @@ export const useMapTiles = (
   coordinateSystem,
   mapType,
   containerRef,
-  { pmtilesUrls = {}, localPmtilesFile = null, cacheEpoch = 0 } = {}
+  {
+    pmtilesUrls = {},
+    localPmtilesFile = null,
+    cacheEpoch = 0,
+    pixelWidth = null,
+    maxTileCountOverride = null,
+    debounceMs = PMTILE_DEBOUNCE_MS,
+    aspectLocked = false,
+  } = {}
 ) => {
   const safeMapType = sanitizeMapType(mapType);
   const safeCoordinateSystem = sanitizeCoordinateSystem(coordinateSystem);
@@ -118,24 +126,34 @@ export const useMapTiles = (
       const cx = viewBox.x + viewBox.w / 2;
       const cy = viewBox.y + viewBox.h / 2;
       const [, c_lat] = proj4(projStr, 'WGS84', [cx, -cy]);
-      const clientW = containerRef.current?.clientWidth || 800;
+      const clientW =
+        Number.isFinite(pixelWidth) && pixelWidth > 0
+          ? pixelWidth
+          : containerRef?.current?.clientWidth || 800;
       const z = Math.log2((40075016 * Math.cos((c_lat * Math.PI) / 180)) / (256 * (viewBox.w / clientW)));
 
       const activeHeader = headerInfo?.sourceKey === activeSourceKey ? headerInfo : null;
       let minZ = 2;
       let maxZ = 18;
-      let maxTileCount = 40;
+      let maxTileCount =
+        Number.isFinite(maxTileCountOverride) && maxTileCountOverride > 0
+          ? maxTileCountOverride
+          : 40;
       let renderZ;
 
       if (isPmtiles) {
         minZ = Number.isFinite(activeHeader?.minZoom) ? activeHeader.minZoom : 10;
         maxZ = Number.isFinite(activeHeader?.maxZoom) ? activeHeader.maxZoom : 18;
         const dprBoost =
-          typeof window !== 'undefined'
-            ? Math.min(1, Math.log2(Math.min(window.devicePixelRatio || 1, 2)))
-            : 0;
+          Number.isFinite(pixelWidth) && pixelWidth > 0
+            ? 0
+            : typeof window !== 'undefined'
+              ? Math.min(1, Math.log2(Math.min(window.devicePixelRatio || 1, 2)))
+              : 0;
         renderZ = Math.max(minZ, Math.min(maxZ, Math.round(z + 0.65 + dprBoost * 0.35)));
-        maxTileCount = 120;
+        if (!(Number.isFinite(maxTileCountOverride) && maxTileCountOverride > 0)) {
+          maxTileCount = 120;
+        }
       } else {
         renderZ = Math.max(minZ, Math.min(maxZ, Math.round(z)));
       }
@@ -145,7 +163,7 @@ export const useMapTiles = (
       let renderMaxX = viewBox.x + viewBox.w;
       let renderMaxY = viewBox.y + viewBox.h;
 
-      if (containerRef.current) {
+      if (!aspectLocked && containerRef?.current) {
         const cw = containerRef.current.clientWidth;
         const ch = containerRef.current.clientHeight;
         if (cw > 0 && ch > 0) {
@@ -240,7 +258,7 @@ export const useMapTiles = (
     } catch (e) {
       return { specs: [], renderZ: 0 };
     }
-  }, [viewBox, showMap, safeCoordinateSystem, safeMapType, containerRef, isPmtiles, activeSourceKey, hasInvalidRemoteUrl, meta.ext, headerInfo]);
+  }, [viewBox, showMap, safeCoordinateSystem, safeMapType, containerRef, isPmtiles, activeSourceKey, hasInvalidRemoteUrl, meta.ext, headerInfo, pixelWidth, maxTileCountOverride, aspectLocked]);
 
   useEffect(() => {
     if (!isPmtiles || !activeSourceKey || tilePlan.specs.length === 0) {
@@ -324,7 +342,7 @@ export const useMapTiles = (
         }
         setTileLoading(false);
       }
-    }, PMTILE_DEBOUNCE_MS);
+    }, debounceMs);
 
     return () => {
       clearTimeout(startTimer);
@@ -333,7 +351,7 @@ export const useMapTiles = (
       }
       controller.abort();
     };
-  }, [isPmtiles, activeSourceKey, activeLocalFile, tilePlan, headerInfo, meta.kind, cacheEpoch]);
+  }, [isPmtiles, activeSourceKey, activeLocalFile, tilePlan, headerInfo, meta.kind, cacheEpoch, debounceMs]);
 
   const { tiles, renderZ } = useMemo(() => {
     if (!isPmtiles) {
@@ -375,5 +393,7 @@ export const useMapTiles = (
     missingUrl,
     headerInfo,
     isOfflineCache: Boolean(headerInfo?._fromCache),
+    totalSpecCount: tilePlan.specs.length,
+    resolvedCount: tiles.length,
   };
 };

@@ -23,6 +23,8 @@ import { FreeTextLayer } from './components/FreeTextLayer';
 import { RegionLabelLayer } from './components/RegionLabelLayer';
 import { PolygonLayer } from './components/PolygonLayer';
 import { ChibanLabelLayer } from './components/ChibanLabelLayer';
+import { PrintPreviewModal } from './components/print/PrintPreviewModal';
+import { createDefaultPrintConfig } from './utils/printConfig';
 import { isSafePmtilesUrl, isSafeRasterDataUrl, sanitizeCoordinateSystem, sanitizeMapType } from './utils/security';
 
 export default function App() {
@@ -41,6 +43,9 @@ export default function App() {
   const [bgImages, setBgImages] = useState([]);
   const [showBgImages, setShowBgImages] = useState(true);
   const [showBgManager, setShowBgManager] = useState(false);
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [printConfig, setPrintConfig] = useState(null);
+  const [includePrintLayoutInDxf, setIncludePrintLayoutInDxf] = useState(true);
 
   const [pmtilesUrls, setPmtilesUrls] = useState(() => {
     try {
@@ -337,8 +342,49 @@ export default function App() {
     prevBgImagesLen.current = bgImages.length;
   }, [bgImages, combinedBoundingBox, fitToBoundingBox]);
 
+  const defaultPrintConfigParams = useMemo(() => {
+    const meta = MAP_LAYER_META[sanitizeMapType(mapType)] || MAP_LAYER_META.pale;
+    return {
+      boundingBox: combinedBoundingBox || data?.boundingBox || null,
+      polygons: currentPolygons,
+      appliedGroups: currentAppliedGroups,
+      coordinateSystem: data?.coordinateSystem || null,
+      mapType,
+      showMap,
+      mapOpacity: meta.isLineArt ? lineArtOpacity : gsiOpacity,
+      enhanceLineArt,
+      showBgImages,
+      showLabels,
+    };
+  }, [
+    combinedBoundingBox,
+    data?.boundingBox,
+    data?.coordinateSystem,
+    currentPolygons,
+    currentAppliedGroups,
+    mapType,
+    showMap,
+    lineArtOpacity,
+    gsiOpacity,
+    enhanceLineArt,
+    showBgImages,
+    showLabels,
+  ]);
+
   const { exportToDXF } = useExportDXF({
-    currentPolygons, currentAppliedGroups, lines: data.lines, viewBox, baseW, fileInfo: data.fileInfo, labelScale, regionLabels, currentChibanOverrides, currentFreeTexts
+    currentPolygons,
+    currentAppliedGroups,
+    lines: data.lines,
+    viewBox,
+    baseW,
+    fileInfo: data.fileInfo,
+    labelScale,
+    regionLabels,
+    currentChibanOverrides,
+    currentFreeTexts,
+    includePrintLayoutInDxf,
+    printConfig,
+    defaultPrintConfigParams,
   });
 
   const exportToJSON = useCallback(() => {
@@ -822,6 +868,7 @@ export default function App() {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (showPrintModal) return;
       const ae = document.activeElement;
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
       
@@ -839,7 +886,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mode, finishDrawing, handleUndo, handleRedo, selectedDeco, currentAppliedGroups, selectedPolygons, handleRemoveFeatures, currentRegionOverrides, currentChibanOverrides, currentPolygons, commitChange, handleDeleteActiveDeco]);
+  }, [showPrintModal, mode, finishDrawing, handleUndo, handleRedo, selectedDeco, currentAppliedGroups, selectedPolygons, handleRemoveFeatures, currentRegionOverrides, currentChibanOverrides, currentPolygons, commitChange, handleDeleteActiveDeco]);
 
   const hasData = data.lines.length > 0 || history.length > 0;
   const labelFontSize = (baseW / 150) * labelScale * 0.72;
@@ -849,6 +896,36 @@ export default function App() {
   const isLineArtMap = isMapActive && activeMapMeta.isLineArt;
   const activeMapOpacity = activeMapMeta.isLineArt ? lineArtOpacity : gsiOpacity;
   const setActiveMapOpacity = activeMapMeta.isLineArt ? setLineArtOpacity : setGsiOpacity;
+  const handleOpenPrint = useCallback(() => {
+    setPrintConfig((prev) =>
+      prev ||
+      createDefaultPrintConfig({
+        boundingBox: combinedBoundingBox || data?.boundingBox || null,
+        polygons: currentPolygons,
+        appliedGroups: currentAppliedGroups,
+        coordinateSystem: data?.coordinateSystem || null,
+        mapType,
+        showMap,
+        mapOpacity: activeMapOpacity,
+        enhanceLineArt,
+        showBgImages,
+        showLabels,
+      })
+    );
+    setShowPrintModal(true);
+  }, [
+    combinedBoundingBox,
+    data?.boundingBox,
+    data?.coordinateSystem,
+    currentPolygons,
+    currentAppliedGroups,
+    mapType,
+    showMap,
+    activeMapOpacity,
+    enhanceLineArt,
+    showBgImages,
+    showLabels,
+  ]);
   const strokeColor = isMapActive
     ? mapType === 'seamlessphoto'
       ? '#ffff00'
@@ -957,8 +1034,9 @@ export default function App() {
   };
 
   return (
-    <div className="flex flex-col h-full absolute inset-0 w-full bg-neutral-100 text-neutral-800 font-sans overflow-hidden">
-      <Header fileInfo={data.fileInfo} coordinateSystem={data.coordinateSystem} onReset={() => setShowResetConfirm(true)} onExportDXF={exportToDXF} onExportJSON={exportToJSON} onLoadFile={loadFile} onLoadTiffZip={handleLoadTiffZip} onUndo={handleUndo} onRedo={handleRedo} canUndo={historyIndex > 0} canRedo={historyIndex < history.length - 1} />
+    <>
+    <div className={`flex flex-col h-full absolute inset-0 w-full bg-neutral-100 text-neutral-800 font-sans overflow-hidden${showPrintModal ? ' no-print' : ''}`}>
+      <Header fileInfo={data.fileInfo} coordinateSystem={data.coordinateSystem} onReset={() => setShowResetConfirm(true)} onExportDXF={exportToDXF} onExportJSON={exportToJSON} onOpenPrint={handleOpenPrint} onLoadFile={loadFile} onLoadTiffZip={handleLoadTiffZip} onUndo={handleUndo} onRedo={handleRedo} canUndo={historyIndex > 0} canRedo={historyIndex < history.length - 1} includePrintLayoutInDxf={includePrintLayoutInDxf} />
 
       {showResetConfirm && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
@@ -967,7 +1045,7 @@ export default function App() {
             <p className="text-sm text-neutral-600">現在の作業データは全て破棄・リセットされます。よろしいですか？</p>
             <div className="flex gap-2 justify-end mt-2">
               <button onClick={() => setShowResetConfirm(false)} className="px-4 py-2 rounded-lg text-sm font-bold text-neutral-600 bg-neutral-100 hover:bg-neutral-200">キャンセル</button>
-              <button onClick={() => { confirmReset(); setBgImages([]); }} className="px-4 py-2 rounded-lg text-sm font-bold text-white bg-red-600 hover:bg-red-700">リセット</button>
+              <button onClick={() => { confirmReset(); setBgImages([]); setPrintConfig(null); setShowPrintModal(false); }} className="px-4 py-2 rounded-lg text-sm font-bold text-white bg-red-600 hover:bg-red-700">リセット</button>
             </div>
           </div>
         </div>
@@ -1416,7 +1494,8 @@ export default function App() {
               onRemoveFeature={handleRemoveFeatures} onRemoveGroup={handleRemoveGroup} onRemoveFreeText={handleRemoveFreeText} onUpdateCustomPolygon={handleUpdateCustomPolygon} onClearSelection={() => setSelectedPolygons([])} 
               selectedLineStyle={selectedLineStyle} setSelectedLineStyle={setSelectedLineStyle} selectedDecoPattern={selectedDecoPattern} setSelectedDecoPattern={setSelectedDecoPattern} symbolScale={symbolScale} setSymbolScale={setSymbolScale} labelScale={labelScale} setLabelScale={setLabelScale}
               activeDeco={selectedDeco} onDeleteActiveDeco={handleDeleteActiveDeco} showLabels={showLabels} setShowLabels={setShowLabels}
-              onHoverGroup={setHoveredGroupId} onHoverPolygon={setHoveredPolygon} freeTextType={freeTextType} setFreeTextType={setFreeTextType} freeText1={freeText1} setFreeText1={setFreeText1} freeText2={freeText2} setFreeText2={setFreeText2} />
+              onHoverGroup={setHoveredGroupId} onHoverPolygon={setHoveredPolygon} freeTextType={freeTextType} setFreeTextType={setFreeTextType} freeText1={freeText1} setFreeText1={setFreeText1} freeText2={freeText2} setFreeText2={setFreeText2}
+              includePrintLayoutInDxf={includePrintLayoutInDxf} setIncludePrintLayoutInDxf={setIncludePrintLayoutInDxf} />
 
             <div className="absolute bottom-6 right-6 flex flex-col items-end gap-1 pointer-events-none z-10">
               {isMapActive && (
@@ -1437,6 +1516,31 @@ export default function App() {
         )}
       </main>
     </div>
+
+    {showPrintModal && printConfig && (
+      <PrintPreviewModal
+        config={printConfig}
+        onChangeConfig={setPrintConfig}
+        onClose={() => setShowPrintModal(false)}
+        data={data}
+        combinedBoundingBox={combinedBoundingBox}
+        currentPolygons={currentPolygons}
+        currentAppliedGroups={currentAppliedGroups}
+        regionLabels={regionLabels}
+        currentChibanOverrides={currentChibanOverrides}
+        currentFreeTexts={currentFreeTexts}
+        bgImages={bgImages}
+        baseW={baseW}
+        baseLabelFontSize={labelFontSize}
+        pmtilesUrls={pmtilesUrls}
+        localPmtilesFile={localPmtilesFile}
+        pmtilesCacheEpoch={pmtilesCacheEpoch}
+        includePrintLayoutInDxf={includePrintLayoutInDxf}
+        setIncludePrintLayoutInDxf={setIncludePrintLayoutInDxf}
+        onExportDXF={exportToDXF}
+      />
+    )}
+    </>
   );
 }
 

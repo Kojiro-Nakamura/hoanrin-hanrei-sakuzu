@@ -6,3 +6,59 @@ html, body, #root {
   margin: 0;
   padding: 0;
 }
+
+@media print {
+  html,
+  body.print-mode-active,
+  body.print-mode-active #root {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.print-mode-active .no-print {
+    display: none !important;
+  }
+
+  body.print-mode-active .print-modal-root {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  body.print-mode-active .print-preview-wrapper,
+  body.print-mode-active .print-preview-stage,
+  body.print-mode-active .print-paper-size-holder,
+  body.print-mode-active .print-paper-frame {
+    position: static !important;
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+
+  body.print-mode-active .print-sheet-svg {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    break-inside: avoid !important;
+    break-after: avoid !important;
+    page-break-inside: avoid !important;
+    page-break-after: avoid !important;
+    overflow: hidden !important;
+  }
+}

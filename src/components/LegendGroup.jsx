@@ -1,13 +1,17 @@
 import React from 'react';
 import { LINE_STYLES, DECO_PATTERNS } from '../constants';
 
-export const LegendGroup = ({ group, scale, mode, activeDeco, selectedDeco, onDecoMouseDown, dragDecoOverride, isHovered }) => {
-  const sw = scale / 1000; 
+export const LegendGroup = ({ group, scale, mode, activeDeco, selectedDeco, onDecoMouseDown, dragDecoOverride, isHovered, printStrokeM = null, printMonochrome = false }) => {
+  const hasPrintStroke = Number.isFinite(printStrokeM) && printStrokeM > 0;
+  const sw = hasPrintStroke ? printStrokeM : scale / 1000;
   const maxShapeSw = 0.2, maxHigeSw = 0.3;
-  const lineSw = sw * 1.2, shapeSw = Math.min(sw * 1.2, maxShapeSw), higeSw = Math.min(sw * 1.5, maxHigeSw);
+  const lineSw = sw * 1.2;
+  const shapeSw = hasPrintStroke ? sw * 0.9 : Math.min(sw * 1.2, maxShapeSw);
+  const higeSw = hasPrintStroke ? sw * 1.1 : Math.min(sw * 1.5, maxHigeSw);
   const { lineStyleId, styleId, pathData, innerPathData, innerPathData2, decorations, higePath, shapePath } = group;
 
   const effectiveLineStyle = lineStyleId || styleId;
+  const colorFor = (c) => (printMonochrome ? '#000000' : c);
 
   const renderBaseLine = () => {
     if (effectiveLineStyle === 'none') return null; 
@@ -18,66 +22,66 @@ export const LegendGroup = ({ group, scale, mode, activeDeco, selectedDeco, onDe
         if (!innerPathData) {
           return (
             <g pointerEvents="none">
-              <path d={pathData} fill="none" stroke="#dc2626" strokeWidth={sw * 3} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={pathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={sw * 3} strokeLinecap="round" strokeLinejoin="round" />
               <path d={pathData} fill="none" stroke="#ffffff" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
             </g>
           );
         }
         return (
           <g pointerEvents="none">
-            <path d={pathData} fill="none" stroke="#dc2626" strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" />
-            <path d={innerPathData} fill="none" stroke="#dc2626" strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" />
+            <path d={pathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" />
+            <path d={innerPathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" />
           </g>
         );
       case 'double_dashed': 
         return (
           <g pointerEvents="none">
-             <path d={pathData} fill="none" stroke="#dc2626" strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" />
-             {innerPathData && <path d={innerPathData} fill="none" stroke="#dc2626" strokeWidth={lineSw} strokeDasharray={`${sw * 4} ${sw * 3}`} strokeLinecap="round" strokeLinejoin="round" />}
+             <path d={pathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" />
+             {innerPathData && <path d={innerPathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw} strokeDasharray={`${sw * 4} ${sw * 3}`} strokeLinecap="round" strokeLinejoin="round" />}
           </g>
         );
       case 'single_inner':
         return (
           <g pointerEvents="none">
-            <path d={pathData} fill="none" stroke="#dc2626" strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" />
-            {innerPathData && <path d={innerPathData} fill="none" stroke="#dc2626" strokeWidth={lineSw * 0.8} strokeDasharray={`${sw * 4} ${sw * 2} ${sw * 1} ${sw * 2} ${sw * 1} ${sw * 2}`} strokeLinecap="round" strokeLinejoin="round" />}
+            <path d={pathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" />
+            {innerPathData && <path d={innerPathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw * 0.8} strokeDasharray={`${sw * 4} ${sw * 2} ${sw * 1} ${sw * 2} ${sw * 1} ${sw * 2}`} strokeLinecap="round" strokeLinejoin="round" />}
           </g>
         );
       case 'double_inner':
         if (!innerPathData2) {
           return (
             <g pointerEvents="none">
-              <path d={pathData} fill="none" stroke="#dc2626" strokeWidth={sw * 3} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={pathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={sw * 3} strokeLinecap="round" strokeLinejoin="round" />
               <path d={pathData} fill="none" stroke="#ffffff" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
-              {innerPathData && <path d={innerPathData} fill="none" stroke="#dc2626" strokeWidth={lineSw * 0.8} strokeDasharray={`${sw * 4} ${sw * 2} ${sw * 1} ${sw * 2} ${sw * 1} ${sw * 2}`} strokeLinecap="round" strokeLinejoin="round" />}
+              {innerPathData && <path d={innerPathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw * 0.8} strokeDasharray={`${sw * 4} ${sw * 2} ${sw * 1} ${sw * 2} ${sw * 1} ${sw * 2}`} strokeLinecap="round" strokeLinejoin="round" />}
             </g>
           );
         }
         return (
           <g pointerEvents="none">
-            <path d={pathData} fill="none" stroke="#dc2626" strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" />
-            {innerPathData && <path d={innerPathData} fill="none" stroke="#dc2626" strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" /> }
-            {innerPathData2 && <path d={innerPathData2} fill="none" stroke="#dc2626" strokeWidth={lineSw * 0.8} strokeDasharray={`${sw * 4} ${sw * 2} ${sw * 1} ${sw * 2} ${sw * 1} ${sw * 2}`} strokeLinecap="round" strokeLinejoin="round" />}
+            <path d={pathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" />
+            {innerPathData && <path d={innerPathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" /> }
+            {innerPathData2 && <path d={innerPathData2} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw * 0.8} strokeDasharray={`${sw * 4} ${sw * 2} ${sw * 1} ${sw * 2} ${sw * 1} ${sw * 2}`} strokeLinecap="round" strokeLinejoin="round" />}
           </g>
         );
       case 'dashed': 
       case 'style2':
-        return <path d={pathData} fill="none" pointerEvents="none" stroke="#2563eb" strokeWidth={lineSw} strokeDasharray={`${sw * 4} ${sw * 4}`} strokeLinecap="round" strokeLinejoin="round" />;
+        return <path d={pathData} fill="none" pointerEvents="none" stroke={colorFor('#2563eb')} strokeWidth={lineSw} strokeDasharray={`${sw * 4} ${sw * 4}`} strokeLinecap="round" strokeLinejoin="round" />;
       case 'dashdot': 
       case 'style3':
-        return <path d={pathData} fill="none" pointerEvents="none" stroke="#16a34a" strokeWidth={lineSw} strokeDasharray={`${sw * 6} ${sw * 2} ${sw} ${sw * 2}`} strokeLinecap="round" strokeLinejoin="round" />;
+        return <path d={pathData} fill="none" pointerEvents="none" stroke={colorFor('#16a34a')} strokeWidth={lineSw} strokeDasharray={`${sw * 6} ${sw * 2} ${sw} ${sw * 2}`} strokeLinecap="round" strokeLinejoin="round" />;
       case 'yellow_thick': 
       case 'style4':
-        return <path d={pathData} fill="none" pointerEvents="none" stroke="#eab308" strokeWidth={sw * 2.5} strokeOpacity={0.8} strokeLinecap="round" strokeLinejoin="round" />;
+        return <path d={pathData} fill="none" pointerEvents="none" stroke={colorFor('#eab308')} strokeWidth={sw * 2.5} strokeOpacity={printMonochrome ? 1 : 0.8} strokeLinecap="round" strokeLinejoin="round" />;
       case 'dotted': 
       case 'style5':
-        return <path d={pathData} fill="none" pointerEvents="none" stroke="#9333ea" strokeWidth={lineSw} strokeDasharray={`0 ${sw * 3}`} strokeLinecap="round" strokeLinejoin="round" />;
+        return <path d={pathData} fill="none" pointerEvents="none" stroke={colorFor('#9333ea')} strokeWidth={lineSw} strokeDasharray={`0 ${sw * 3}`} strokeLinecap="round" strokeLinejoin="round" />;
       case 'single':
       default: 
         if (styleId && !lineStyleId) {
-            return <path d={pathData} fill="none" stroke="#2563eb" strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />;
+            return <path d={pathData} fill="none" stroke={colorFor('#2563eb')} strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />;
         }
-        return <path d={pathData} fill="none" stroke="#dc2626" strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />;
+        return <path d={pathData} fill="none" stroke={colorFor('#dc2626')} strokeWidth={lineSw} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />;
     }
   };
 
@@ -133,7 +137,7 @@ export const LegendGroup = ({ group, scale, mode, activeDeco, selectedDeco, onDe
              style={{ cursor: isInteractive ? 'move' : 'default', pointerEvents: isInteractive ? 'auto' : 'none' }}>
             {isInteractive && <path d={pathStr} fill="transparent" stroke="transparent" strokeWidth={sw * 20} />}
             {isHovered && <path d={pathStr} fill="none" stroke="#facc15" strokeWidth={sw * 6} opacity="0.6" pointerEvents="none" strokeLinecap="round" strokeLinejoin="round" />}
-            <path d={pathStr} fill={d.type === 'solid_circle' ? "#3f3f46" : "none"} stroke={d.type==='hige'?"#dc2626":d.type==='solid_circle'?"#3f3f46":d.type==='triangle'?"#10b981":"#2563eb"} strokeWidth={d.type==='hige'?higeSw:shapeSw} strokeLinecap="round" strokeLinejoin="round" />
+            <path d={pathStr} fill={d.type === 'solid_circle' ? colorFor('#3f3f46') : "none"} stroke={colorFor(d.type==='hige'?"#dc2626":d.type==='solid_circle'?"#3f3f46":d.type==='triangle'?"#10b981":"#2563eb")} strokeWidth={d.type==='hige'?higeSw:shapeSw} strokeLinecap="round" strokeLinejoin="round" />
             {isActive && isInteractive && (
               <path d={pathStr} fill="none" stroke="#ca8a04" strokeWidth={sw * 3.5} opacity="0.4" pointerEvents="none" />
             )}
@@ -150,13 +154,13 @@ export const LegendGroup = ({ group, scale, mode, activeDeco, selectedDeco, onDe
       {!decorations && higePath && (
         <>
           {isHovered && <path d={higePath} fill="none" stroke="#facc15" strokeWidth={sw * 6} opacity="0.6" pointerEvents="none" strokeLinecap="round" strokeLinejoin="round" />}
-          <path d={higePath} fill="none" stroke="#dc2626" strokeWidth={higeSw} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
+          <path d={higePath} fill="none" stroke={colorFor('#dc2626')} strokeWidth={higeSw} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
         </>
       )}
       {!decorations && shapePath && (
         <>
           {isHovered && <path d={shapePath} fill="none" stroke="#facc15" strokeWidth={sw * 6} opacity="0.6" pointerEvents="none" strokeLinecap="round" strokeLinejoin="round" />}
-          <path d={shapePath} fill="none" stroke="#2563eb" strokeWidth={shapeSw} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
+          <path d={shapePath} fill="none" stroke={colorFor('#2563eb')} strokeWidth={shapeSw} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
         </>
       )}
     </g>

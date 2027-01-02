@@ -1,20 +1,47 @@
 import { useCallback } from 'react';
 import Encoding from 'encoding-japanese';
 import { dxfCreateText, dxfCreateCircle, dxfCreateInsert, dxfCreateSolid, dxfCreatePath, dxfCreateLines } from '../utils/dxf';
+import { buildPrintLayoutDxf } from '../utils/dxfPrintLayout';
+import { createDefaultPrintConfig } from '../utils/printConfig';
 import { parsePathToRings, calculatePolygonCenter } from '../utils/geometry';
 import { sanitizeDownloadFilename } from '../utils/security';
 
 export function useExportDXF({
-  currentFreeTexts, currentPolygons, currentAppliedGroups, lines, viewBox, baseW, fileInfo, labelScale, regionLabels, currentChibanOverrides }) {
+  currentFreeTexts,
+  currentPolygons,
+  currentAppliedGroups,
+  lines,
+  viewBox,
+  baseW,
+  fileInfo,
+  labelScale,
+  regionLabels,
+  currentChibanOverrides,
+  includePrintLayoutInDxf = true,
+  printConfig = null,
+  defaultPrintConfigParams = null,
+}) {
   const exportToDXF = useCallback(() => {
     const EXPORT_SCALE = 1000.0;
-    const extMinX = viewBox.x * EXPORT_SCALE;
-    const extMaxX = (viewBox.x + viewBox.w) * EXPORT_SCALE;
-    const extMinY = -(viewBox.y + viewBox.h) * EXPORT_SCALE;
-    const extMaxY = -viewBox.y * EXPORT_SCALE;
-    
-    const dimScale = 5000.0;
-    const ltScale = 1250.0;
+    const effectivePrintConfig = includePrintLayoutInDxf
+      ? (printConfig || createDefaultPrintConfig(defaultPrintConfigParams || {}))
+      : null;
+    const layoutDxf = effectivePrintConfig ? buildPrintLayoutDxf(effectivePrintConfig) : null;
+
+    let extMinX = viewBox.x * EXPORT_SCALE;
+    let extMaxX = (viewBox.x + viewBox.w) * EXPORT_SCALE;
+    let extMinY = -(viewBox.y + viewBox.h) * EXPORT_SCALE;
+    let extMaxY = -viewBox.y * EXPORT_SCALE;
+
+    if (layoutDxf?.bounds) {
+      extMinX = Math.min(extMinX, layoutDxf.bounds.minX * EXPORT_SCALE);
+      extMaxX = Math.max(extMaxX, layoutDxf.bounds.maxX * EXPORT_SCALE);
+      extMinY = Math.min(extMinY, -layoutDxf.bounds.maxY * EXPORT_SCALE);
+      extMaxY = Math.max(extMaxY, -layoutDxf.bounds.minY * EXPORT_SCALE);
+    }
+
+    const dimScale = layoutDxf?.scaleDenominator || 5000.0;
+    const ltScale = dimScale / 4.0;
 
     const cx = (extMinX + extMaxX) / 2.0;
     const cy = (extMinY + extMaxY) / 2.0;
@@ -23,12 +50,13 @@ export function useExportDXF({
     const pLimMaxXStr = "6400.0";
     const pLimMaxYStr = "3600.0";
     
-    // Scale is 5000, so 6400mm paper = 32,000,000mm model limit.
-    // Center the 32km limit exactly on the geometry so the geometry doesn't spill out and trigger auto-shrink.
-    const limMinXStr = (cx - 16000000.0).toFixed(4);
-    const limMaxXStr = (cx + 16000000.0).toFixed(4);
-    const limMinYStr = (cy - 9000000.0).toFixed(4);
-    const limMaxYStr = (cy + 9000000.0).toFixed(4);
+    // Scale is 5000 by default (32km x 18km), expand proportionally for larger scale denominators.
+    const limHalfW = Math.max(16000000.0, 3200.0 * dimScale);
+    const limHalfH = Math.max(9000000.0, 1800.0 * dimScale);
+    const limMinXStr = (cx - limHalfW).toFixed(4);
+    const limMaxXStr = (cx + limHalfW).toFixed(4);
+    const limMinYStr = (cy - limHalfH).toFixed(4);
+    const limMaxYStr = (cy + limHalfH).toFixed(4);
     
     const extMinXStr = extMinX.toFixed(4);
     const extMinYStr = extMinY.toFixed(4);
@@ -64,7 +92,7 @@ export function useExportDXF({
       "  9\r\n$PLIMMIN\r\n 10\r\n0.0\r\n 20\r\n0.0\r\n" +
       `  9\r\n$PLIMMAX\r\n 10\r\n${pLimMaxXStr}\r\n 20\r\n${pLimMaxYStr}\r\n` +
       "  9\r\n$MEASUREMENT\r\n 70\r\n1\r\n" +
-      "  0\r\nENDSEC\r\n  0\r\nSECTION\r\n  2\r\nTABLES\r\n  0\r\nTABLE\r\n  2\r\nVPORT\r\n  70\r\n1\r\n  0\r\nVPORT\r\n  2\r\n*ACTIVE\r\n  70\r\n0\r\n 10\r\n0.0\r\n 20\r\n0.0\r\n 11\r\n1.0\r\n 21\r\n1.0\r\n 12\r\n50.0\r\n 22\r\n50.0\r\n 13\r\n0.0\r\n 23\r\n0.0\r\n 14\r\n0.5\r\n 24\r\n0.5\r\n 15\r\n0.5\r\n 25\r\n0.5\r\n 16\r\n0.0\r\n 26\r\n0.0\r\n 36\r\n1.0\r\n 17\r\n0.0\r\n 27\r\n0.0\r\n 37\r\n0.0\r\n 40\r\n100.0\r\n  0\r\nENDTAB\r\n  0\r\nTABLE\r\n  2\r\nLTYPE\r\n  70\r\n1\r\n  0\r\nLTYPE\r\n  2\r\nCONTINUOUS\r\n  70\r\n0\r\n  3\r\nSolid line\r\n 72\r\n65\r\n 73\r\n0\r\n 40\r\n0.0\r\n  0\r\nENDTAB\r\n  0\r\nTABLE\r\n  2\r\nLAYER\r\n  70\r\n10\r\n";
+      "  0\r\nENDSEC\r\n  0\r\nSECTION\r\n  2\r\nTABLES\r\n  0\r\nTABLE\r\n  2\r\nVPORT\r\n  70\r\n1\r\n  0\r\nVPORT\r\n  2\r\n*ACTIVE\r\n  70\r\n0\r\n 10\r\n0.0\r\n 20\r\n0.0\r\n 11\r\n1.0\r\n 21\r\n1.0\r\n 12\r\n50.0\r\n 22\r\n50.0\r\n 13\r\n0.0\r\n 23\r\n0.0\r\n 14\r\n0.5\r\n 24\r\n0.5\r\n 15\r\n0.5\r\n 25\r\n0.5\r\n 16\r\n0.0\r\n 26\r\n0.0\r\n 36\r\n1.0\r\n 17\r\n0.0\r\n 27\r\n0.0\r\n 37\r\n0.0\r\n 40\r\n100.0\r\n  0\r\nENDTAB\r\n  0\r\nTABLE\r\n  2\r\nLTYPE\r\n  70\r\n1\r\n  0\r\nLTYPE\r\n  2\r\nCONTINUOUS\r\n  70\r\n0\r\n  3\r\nSolid line\r\n 72\r\n65\r\n 73\r\n0\r\n 40\r\n0.0\r\n  0\r\nENDTAB\r\n  0\r\nTABLE\r\n  2\r\nLAYER\r\n  70\r\n21\r\n";
     
     const addLayer = (name, color) => { dxf += `  0\r\nLAYER\r\n  2\r\n${name}\r\n 70\r\n0\r\n 62\r\n${color}\r\n  6\r\nCONTINUOUS\r\n`; };
     addLayer("BASE_LINES", 8);
@@ -82,6 +110,12 @@ export function useExportDXF({
     addLayer("POLYGONS_STYLE_INNER2", 4);
     addLayer("DECORATIONS_HIGE", 1);
     addLayer("DECORATIONS_SHAPE", 5);
+    addLayer("PRINT_LAYOUT_BG", 9);
+    addLayer("PRINT_FRAME", 7);
+    addLayer("PRINT_TITLE", 7);
+    addLayer("PRINT_LEGEND", 7);
+    addLayer("PRINT_LEGEND_FILL", 7);
+    addLayer("PRINT_NORTH_ARROW", 7);
     dxf += "  0\r\nENDTAB\r\n" +
            "  0\r\nTABLE\r\n  2\r\nSTYLE\r\n  70\r\n1\r\n  0\r\nSTYLE\r\n  2\r\nSTANDARD\r\n  70\r\n0\r\n 40\r\n0.0\r\n 41\r\n1.0\r\n 50\r\n0.0\r\n 71\r\n0\r\n 42\r\n0.2\r\n  3\r\ntxt\r\n  4\r\nbigfont\r\n  0\r\nENDTAB\r\n" +
            "  0\r\nTABLE\r\n  2\r\nVIEW\r\n  70\r\n0\r\n  0\r\nENDTAB\r\n" +
@@ -226,6 +260,10 @@ export function useExportDXF({
       labelsEntitiesDxf += dxfCreateInsert(regionBlockName, finalCx, finalCy, 1.0, 0, "REGION_LABELS", 7);
     });
 
+    if (layoutDxf?.blocksDxf) {
+      blocksDxf += layoutDxf.blocksDxf;
+    }
+
     dxf += "  0\r\nENDTAB\r\n  0\r\nENDSEC\r\n  0\r\nSECTION\r\n  2\r\nBLOCKS\r\n";
     dxf += blocksDxf;
     dxf += "  0\r\nENDSEC\r\n  0\r\nSECTION\r\n  2\r\nENTITIES\r\n";
@@ -265,7 +303,7 @@ export function useExportDXF({
       }
     });
 
-    dxf += labelsEntitiesDxf + "  0\r\nENDSEC\r\n  0\r\nEOF\r\n";
+    dxf += labelsEntitiesDxf + (layoutDxf?.entitiesDxf || '') + "  0\r\nENDSEC\r\n  0\r\nEOF\r\n";
       // Normalize all newlines to strictly CRLF for strict CAD compatibility
       const finalDxf = dxf.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
       const sjisArray = Encoding.convert(finalDxf, { to: 'SJIS', type: 'array' });
@@ -273,7 +311,7 @@ export function useExportDXF({
       const url = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = url; a.download = sanitizeDownloadFilename(fileInfo?.name, "export") + "_map.dxf";
     document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
-  }, [currentFreeTexts, currentPolygons, currentAppliedGroups, lines, viewBox, baseW, fileInfo, labelScale, regionLabels, currentChibanOverrides]);
+  }, [currentFreeTexts, currentPolygons, currentAppliedGroups, lines, viewBox, baseW, fileInfo, labelScale, regionLabels, currentChibanOverrides, includePrintLayoutInDxf, printConfig, defaultPrintConfigParams]);
 
   return { exportToDXF };
 }

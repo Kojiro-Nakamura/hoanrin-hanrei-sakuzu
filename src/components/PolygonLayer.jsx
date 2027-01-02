@@ -11,7 +11,15 @@ export const PolygonLayer = ({
   isLineArtMap = false,
   setHoveredPolygon,
   handlePolygonClick,
+  printStrokeM = null,
+  printMonochrome = false,
 }) => {
+  const hasPrintStroke = Number.isFinite(printStrokeM) && printStrokeM > 0;
+  const haloWidth = hasPrintStroke ? printStrokeM * 2.4 : (viewBox.w / 600) * 2.4;
+  const baseStrokeWidth = hasPrintStroke ? printStrokeM : viewBox.w / (isLineArtMap ? 600 : showMap ? 800 : 1000);
+  const customStrokeWidth = hasPrintStroke ? printStrokeM : viewBox.w / (isLineArtMap ? 600 : 800);
+  const effectiveStrokeColor = printMonochrome ? '#000000' : strokeColor;
+
   return (
     <>
       {isLineArtMap && currentPolygons.map((poly) => (
@@ -21,7 +29,7 @@ export const PolygonLayer = ({
             d={poly.pathData}
             fill="none"
             stroke="#ffffff"
-            strokeWidth={(viewBox.w / 600) * 2.4}
+            strokeWidth={haloWidth}
             strokeLinejoin="round"
             strokeLinecap="round"
             pointerEvents="none"
@@ -53,10 +61,10 @@ export const PolygonLayer = ({
             )}
 
             {isCustom && (
-              <path d={poly.pathData} fill={poly.isClosed === false ? "none" : "rgba(16, 185, 129, 0.05)"} stroke="#10b981" strokeWidth={viewBox.w / (isLineArtMap ? 600 : 800)} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" fillRule="evenodd" />
+              <path d={poly.pathData} fill={poly.isClosed === false || printMonochrome ? "none" : "rgba(16, 185, 129, 0.05)"} stroke={printMonochrome ? "#000000" : "#10b981"} strokeWidth={customStrokeWidth} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" fillRule="evenodd" />
             )}
             {!isCustom && (!poly.curves || poly.isModified) && (
-              <path d={poly.pathData} fill="none" stroke={strokeColor} strokeWidth={viewBox.w / (isLineArtMap ? 600 : showMap ? 800 : 1000)} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" fillRule="evenodd" opacity={isLineArtMap ? 0.95 : 0.8} />
+              <path d={poly.pathData} fill="none" stroke={effectiveStrokeColor} strokeWidth={baseStrokeWidth} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" fillRule="evenodd" opacity={isLineArtMap || printMonochrome ? 0.95 : 0.8} />
             )}
 
             <path

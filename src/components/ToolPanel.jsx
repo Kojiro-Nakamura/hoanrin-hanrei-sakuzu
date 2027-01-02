@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Paintbrush, MousePointerClick, Scissors, RefreshCw, Edit3, Trash2, Type, ChevronDown, ChevronRight, Settings, List, Info } from 'lucide-react';
 import { LINE_STYLES, DECO_PATTERNS } from '../constants';
 
-export const ToolPanel = ({ mode, setMode, selectedPolygons, polygons, appliedGroups, freeTexts = [], onApplyStyle, onApplyMegane, onApplyChimoku, onRemoveFeature, onRemoveGroup, onRemoveFreeText, onUpdateCustomPolygon, onClearSelection, selectedLineStyle, setSelectedLineStyle, selectedDecoPattern, setSelectedDecoPattern, symbolScale, setSymbolScale, labelScale, setLabelScale, activeDeco, onDeleteActiveDeco, showLabels, setShowLabels, onHoverGroup, onHoverPolygon, freeTextType, setFreeTextType, freeText1, setFreeText1, freeText2, setFreeText2}) => {
+export const ToolPanel = ({ mode, setMode, selectedPolygons, polygons, appliedGroups, freeTexts = [], onApplyStyle, onApplyMegane, onApplyChimoku, onRemoveFeature, onRemoveGroup, onRemoveFreeText, onUpdateCustomPolygon, onClearSelection, selectedLineStyle, setSelectedLineStyle, selectedDecoPattern, setSelectedDecoPattern, symbolScale, setSymbolScale, labelScale, setLabelScale, activeDeco, onDeleteActiveDeco, showLabels, setShowLabels, onHoverGroup, onHoverPolygon, freeTextType, setFreeTextType, freeText1, setFreeText1, freeText2, setFreeText2, includePrintLayoutInDxf = true, setIncludePrintLayoutInDxf }) => {
   const combinedItems = [
     ...appliedGroups.map(g => ({ ...g, itemType: 'group' })),
     ...freeTexts.map(f => ({ ...f, itemType: 'freetext' })),
@@ -191,10 +191,19 @@ export const ToolPanel = ({ mode, setMode, selectedPolygons, polygons, appliedGr
             </div>
           </div>
           
-          <div className="flex justify-between items-center pt-2 border-t border-neutral-200">
+          <div className="flex flex-col gap-2 pt-2 border-t border-neutral-200">
             <label className="flex items-center gap-1.5 cursor-pointer" title="画面上で地番や文字ラベルを表示するか切り替えます（DXFには影響しません）">
               <input type="checkbox" checked={showLabels} onChange={() => setShowLabels(!showLabels)} className="w-3.5 h-3.5 accent-blue-600" />
               <span className="text-[11px] font-bold text-blue-700">画面上のラベルを表示</span>
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer" title="DXF保存時に図枠・タイトル・凡例・方位記号を含めます（内容や位置は「印刷」画面で調整できます）">
+              <input
+                type="checkbox"
+                checked={includePrintLayoutInDxf}
+                onChange={(e) => setIncludePrintLayoutInDxf && setIncludePrintLayoutInDxf(e.target.checked)}
+                className="w-3.5 h-3.5 accent-indigo-600"
+              />
+              <span className="text-[11px] font-bold text-indigo-700">DXFに図枠・タイトル・凡例を含める</span>
             </label>
           </div>
         </div>

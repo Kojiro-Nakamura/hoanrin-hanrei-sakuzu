@@ -8,6 +8,7 @@ export const FreeTextLayer = ({
   baseW,
   mode,
   handleFreeTextMouseDown,
+  strokeWidthOverride = null,
 }) => {
   if (!currentFreeTexts) return null;
 
@@ -22,7 +23,7 @@ export const FreeTextLayer = ({
         const cy = isDragging && dragDecoOverride.cy !== undefined ? dragDecoOverride.cy : ft.cy;
         const scale = isDragging && dragDecoOverride.scale !== undefined ? dragDecoOverride.scale : (ft.scale || 1.0);
 
-        const sw = viewBox.w / 1000;
+        const sw = Number.isFinite(strokeWidthOverride) && strokeWidthOverride > 0 ? strokeWidthOverride : viewBox.w / 1000;
         const fSize = (baseW / 150) * scale * 0.72;
 
         if (ft.type === 'general') {
