@@ -87,7 +87,9 @@ export function StartScreen({
             <p className="text-xs text-neutral-400 mb-3 text-center">
               {savedDataMeta.fileName ? `${savedDataMeta.fileName} / ` : ''}
               {savedDataMeta.compressed
-                ? `圧縮保存済み: ${formatBytes(savedDataMeta.compressedBytes)}`
+                ? savedDataMeta.imageBytes > 0
+                  ? `圧縮保存済み: ${formatBytes(savedDataMeta.compressedBytes)}（図面 ${formatBytes(savedDataMeta.vectorBytes)} + 背景画像 ${formatBytes(savedDataMeta.imageBytes)}）`
+                  : `圧縮保存済み: ${formatBytes(savedDataMeta.compressedBytes)}`
                 : '旧形式（未圧縮）データ'}
             </p>
           )}

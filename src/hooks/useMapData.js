@@ -230,6 +230,9 @@ export function useMapData({
               exists: true,
               compressed: true,
               compressedBytes: res?.compressedBytes || 0,
+              vectorBytes: res?.vectorBytes || 0,
+              imageBytes: res?.imageBytes || 0,
+              imageCount: res?.imageCount || 0,
               fileName: payload.fileInfo?.name || '',
               updatedAt: Date.now(),
             });

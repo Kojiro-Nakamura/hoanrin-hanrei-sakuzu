@@ -25,7 +25,7 @@ import { PolygonLayer } from './components/PolygonLayer';
 import { ChibanLabelLayer } from './components/ChibanLabelLayer';
 import { PrintPreviewModal } from './components/print/PrintPreviewModal';
 import { createDefaultPrintConfig } from './utils/printConfig';
-import { packWorkspaceToZipBytes, WORKSPACE_ARCHIVE_EXT } from './utils/workspaceArchive';
+import { packWorkspaceToZipBytes, buildWorkspaceFilename } from './utils/workspaceArchive';
 import { isSafePmtilesUrl, isSafeRasterDataUrl, sanitizeCoordinateSystem, sanitizeMapType } from './utils/security';
 
 export default function App() {
@@ -404,16 +404,13 @@ export default function App() {
       printConfig: printConfig || null,
       includePrintLayoutInDxf,
     };
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const filename = buildWorkspaceFilename(data.fileInfo?.name, format);
     try {
       let blob;
-      let filename;
       if (format === 'json') {
         blob = new Blob([JSON.stringify(projectData)], { type: 'application/json' });
-        filename = `sakuzu_${dateStr}.json`;
       } else {
         blob = await packWorkspaceToZipBytes(projectData, { outputType: 'blob' });
-        filename = `sakuzu_${dateStr}${WORKSPACE_ARCHIVE_EXT}`;
       }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

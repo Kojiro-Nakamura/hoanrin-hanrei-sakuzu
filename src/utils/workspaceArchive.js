@@ -2,10 +2,12 @@ import JSZip from 'jszip';
 import {
   MAX_WORKSPACE_UNCOMPRESSED_BYTES,
   isSafeRasterDataUrl,
+  sanitizeDownloadFilename,
   sanitizeWorkspaceData,
 } from './security.js';
 
 export const WORKSPACE_ARCHIVE_EXT = '.hoanrin';
+export const BG_IMAGE_KEY_PREFIX = 'bg_img_';
 const ARCHIVE_FORMAT = 'hoanrin-workspace';
 const ARCHIVE_VERSION = 2;
 
@@ -26,6 +28,28 @@ const EXT_TO_MIME = {
 };
 
 const ALLOWED_IMAGE_MIMES = new Set(Object.keys(MIME_TO_EXT));
+
+export const isSafeDbImageKey = (key) =>
+  typeof key === 'string' && /^bg_img_[a-z0-9_-]{8,128}$/i.test(key);
+
+const formatLocalDate = (date = new Date()) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+export const buildWorkspaceFilename = (
+  sourceName,
+  format = 'hoanrin',
+  dateStr = formatLocalDate()
+) => {
+  const sanitized = sanitizeDownloadFilename(sourceName, 'sakuzu');
+  const stripped = sanitized.replace(/(?:_\d{4}-\d{2}-\d{2})+$/, '').trim();
+  const baseName = stripped || 'sakuzu';
+  const ext = format === 'json' ? '.json' : WORKSPACE_ARCHIVE_EXT;
+  return `${baseName}_${dateStr}${ext}`;
+};
 
 export const isZipBytes = (input) => {
   if (!input) return false;
@@ -53,7 +77,7 @@ const base64ToUint8Array = (base64) => {
   return new Uint8Array(Buffer.from(base64, 'base64'));
 };
 
-const uint8ArrayToBase64 = (bytes) => {
+export const uint8ArrayToBase64 = (bytes) => {
   if (typeof btoa === 'function') {
     const chunkSize = 0x8000;
     let binary = '';
@@ -66,7 +90,7 @@ const uint8ArrayToBase64 = (bytes) => {
   return Buffer.from(bytes).toString('base64');
 };
 
-const parseRasterDataUrl = (dataUrl) => {
+export const parseRasterDataUrl = (dataUrl) => {
   if (!isSafeRasterDataUrl(dataUrl)) return null;
   const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
   if (!match) return null;
@@ -76,7 +100,10 @@ const parseRasterDataUrl = (dataUrl) => {
   return { mimeType, ext, bytes: base64ToUint8Array(match[2]) };
 };
 
-export const packWorkspaceToZipBytes = async (projectData, { outputType = 'uint8array' } = {}) => {
+export const packWorkspaceToZipBytes = async (
+  projectData,
+  { outputType = 'uint8array', externalizeBgImages = false } = {}
+) => {
   const zip = new JSZip();
   const sourceBgImages = Array.isArray(projectData?.bgImages) ? projectData.bgImages : [];
   const packedBgImages = [];
@@ -84,6 +111,18 @@ export const packWorkspaceToZipBytes = async (projectData, { outputType = 'uint8
   for (let i = 0; i < sourceBgImages.length; i++) {
     const bg = sourceBgImages[i];
     if (!bg || typeof bg !== 'object') continue;
+    if (externalizeBgImages && isSafeDbImageKey(bg.dbImageKey)) {
+      const rawMime = typeof bg.mimeType === 'string' ? bg.mimeType.toLowerCase() : '';
+      const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+      if (!ALLOWED_IMAGE_MIMES.has(normalizedMime)) continue;
+      const { dataUrl: _omitted, imageRef: _ref, ...meta } = bg;
+      packedBgImages.push({
+        ...meta,
+        dbImageKey: bg.dbImageKey,
+        mimeType: normalizedMime,
+      });
+      continue;
+    }
     const parsed = parseRasterDataUrl(bg.dataUrl);
     if (parsed) {
       const imageRef = `images/bg_${i}.${parsed.ext}`;
@@ -142,7 +181,8 @@ const isSafeImageRefPath = (ref) => {
   return /^images\/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp|gif)$/i.test(normalized);
 };
 
-export const unpackWorkspaceFromZip = async (input) => {
+export const unpackWorkspaceFromZip = async (input, options = {}) => {
+  const { resolveExternalImage, onExternalImageRestored } = options;
   let loadedZip;
   try {
     loadedZip = await JSZip.loadAsync(input);
@@ -202,6 +242,42 @@ export const unpackWorkspaceFromZip = async (input) => {
       if (!bg || typeof bg !== 'object') continue;
       if (isSafeRasterDataUrl(bg.dataUrl)) {
         restoredBgImages.push(bg);
+        continue;
+      }
+      if (typeof resolveExternalImage === 'function' && isSafeDbImageKey(bg.dbImageKey)) {
+        const external = await resolveExternalImage(bg);
+        const imgBytes = ArrayBuffer.isView(external?.bytes)
+          ? new Uint8Array(external.bytes.buffer, external.bytes.byteOffset, external.bytes.byteLength)
+          : external?.bytes instanceof ArrayBuffer
+            ? new Uint8Array(external.bytes)
+            : null;
+        if (!imgBytes || imgBytes.byteLength === 0) continue;
+
+        totalUncompressedBytes += imgBytes.byteLength;
+        if (totalUncompressedBytes > MAX_WORKSPACE_UNCOMPRESSED_BYTES) {
+          throw new Error('展開後の合計データサイズが大きすぎます（上限150MB）。');
+        }
+
+        const rawMime =
+          typeof external?.mimeType === 'string'
+            ? external.mimeType.toLowerCase()
+            : typeof bg.mimeType === 'string'
+              ? bg.mimeType.toLowerCase()
+              : '';
+        const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+        if (!ALLOWED_IMAGE_MIMES.has(normalizedMime)) continue;
+
+        const dataUrl = `data:${normalizedMime};base64,${uint8ArrayToBase64(imgBytes)}`;
+        if (typeof onExternalImageRestored === 'function') {
+          onExternalImageRestored({
+            dbImageKey: bg.dbImageKey,
+            dataUrl,
+            mimeType: normalizedMime,
+            byteLength: imgBytes.byteLength,
+          });
+        }
+        const { dbImageKey: _key, imageRef: _ref, mimeType: _mime, byteLength: _len, ...meta } = bg;
+        restoredBgImages.push({ ...meta, dataUrl });
         continue;
       }
       if (!isSafeImageRefPath(bg.imageRef)) continue;
