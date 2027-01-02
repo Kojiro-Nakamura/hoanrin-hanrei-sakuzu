@@ -1132,7 +1132,7 @@ export const PrintPreviewModal = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[11px] text-neutral-400 mr-1 hidden sm:inline">
+            <span className="text-[11px] text-neutral-400 mr-1 hidden 2xl:inline">
               地図をドラッグで移動 / 枠をドラッグで配置変更
             </span>
             <button
@@ -1161,6 +1161,16 @@ export const PrintPreviewModal = ({
               title="画面に合わせる"
             >
               全体
+            </button>
+            <div className="w-px h-5 bg-neutral-600 mx-1" />
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-xs font-bold shadow-sm transition-colors whitespace-nowrap"
+              title="印刷プレビューを閉じて編集画面に戻る (Esc)"
+            >
+              <X className="w-4 h-4 shrink-0" />
+              <span>プレビューを閉じる</span>
             </button>
           </div>
         </div>
