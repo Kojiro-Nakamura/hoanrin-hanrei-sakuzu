@@ -49,7 +49,7 @@ const CORNER_OPTIONS = [
 const Section = ({ title, icon: Icon, defaultOpen = true, badge = null, children }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="border border-neutral-200 rounded-lg overflow-hidden bg-white">
+    <div className="shrink-0 border border-neutral-200 rounded-lg overflow-hidden bg-white">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -184,21 +184,20 @@ export const PrintPreviewModal = ({
     setCustomScaleText(String(Math.round(config.scaleDenominator || 5000)));
   }, [config.scaleDenominator]);
 
-  // Reset settled tile keys when layer or zoom changes
-  const activeTileKeySignature = useMemo(
-    () => (isPmtilesLayer ? '' : mapTiles.map((t) => t.key).join(',')),
-    [isPmtilesLayer, mapTiles]
-  );
-
-  useEffect(() => {
-    setSettledTileKeys(new Set());
-  }, [safeBgMapType, activeTileKeySignature]);
-
   const handleTileSettled = useCallback((key) => {
     setSettledTileKeys((prev) => {
       if (prev.has(key)) return prev;
       const next = new Set(prev);
       next.add(key);
+      if (next.size > 1000) {
+        const dropCount = next.size - 800;
+        let dropped = 0;
+        for (const k of next) {
+          next.delete(k);
+          dropped += 1;
+          if (dropped >= dropCount) break;
+        }
+      }
       return next;
     });
   }, []);
@@ -362,11 +361,11 @@ export const PrintPreviewModal = ({
   return (
     <div className="print-modal-root fixed inset-0 z-[90] flex bg-neutral-900/60 backdrop-blur-xs">
       {/* 左サイドバー（印刷時非表示） */}
-      <aside className="no-print w-[360px] shrink-0 h-full bg-neutral-50 border-r border-neutral-300 shadow-2xl flex flex-col">
+      <aside className="no-print w-[360px] shrink-0 h-full min-h-0 overflow-hidden bg-neutral-50 border-r border-neutral-300 shadow-2xl flex flex-col">
         <div className="px-4 py-3 bg-white border-b border-neutral-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-indigo-700">
             <Printer className="w-5 h-5" />
-            <h2 className="text-sm font-bold tracking-tight">印刷レイアウト設定</h2>
+            <h2 className="text-sm font-bold tracking-tight">印刷・DXF保存</h2>
           </div>
           <button
             type="button"
@@ -378,7 +377,7 @@ export const PrintPreviewModal = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2.5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-2.5">
           {/* 1. 用紙・縮尺・図枠 */}
           <Section title="用紙・縮尺・図枠" icon={Maximize2} defaultOpen={true}>
             <div className="flex flex-col gap-1">
@@ -930,7 +929,7 @@ export const PrintPreviewModal = ({
                   />
                 </div>
 
-                <div className="border border-neutral-200 rounded bg-neutral-50 overflow-hidden">
+                <div className="shrink-0 border border-neutral-200 rounded bg-neutral-50 overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setLegendItemsOpen((v) => !v)}
@@ -1069,37 +1068,40 @@ export const PrintPreviewModal = ({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="w-full py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition-colors active:scale-[0.99]"
-          >
-            <Printer className="w-4 h-4" />
-            <span>印刷 / PDF保存</span>
-          </button>
-
           {onExportDXF && (
-            <div className="flex flex-col gap-1.5 pt-1.5 border-t border-neutral-200">
-              <label className="flex items-center gap-1.5 cursor-pointer text-[11px] font-bold text-neutral-700">
-                <input
-                  type="checkbox"
-                  checked={includePrintLayoutInDxf}
-                  onChange={(e) => setIncludePrintLayoutInDxf && setIncludePrintLayoutInDxf(e.target.checked)}
-                  className="w-3.5 h-3.5 accent-indigo-600"
-                />
-                <span>DXFに図枠・タイトル・凡例を含める</span>
-              </label>
+            <label className="flex items-center gap-1.5 cursor-pointer text-[11px] font-bold text-neutral-700">
+              <input
+                type="checkbox"
+                checked={includePrintLayoutInDxf}
+                onChange={(e) => setIncludePrintLayoutInDxf && setIncludePrintLayoutInDxf(e.target.checked)}
+                className="w-3.5 h-3.5 accent-indigo-600"
+              />
+              <span>DXFに図枠・タイトル・凡例を含める</span>
+            </label>
+          )}
+
+          <div className={onExportDXF ? 'grid grid-cols-2 gap-2' : 'flex flex-col'}>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="w-full py-2.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition-colors active:scale-[0.99] whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4 shrink-0" />
+              <span>印刷 / PDF保存</span>
+            </button>
+
+            {onExportDXF && (
               <button
                 type="button"
                 onClick={onExportDXF}
-                className="w-full py-2 px-4 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+                className="w-full py-2.5 px-3 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs transition-colors whitespace-nowrap"
                 title={includePrintLayoutInDxf ? '現在の図枠・タイトル・凡例・方位記号を含めてDXF保存' : '図面データのみをDXF保存'}
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-4 h-4 shrink-0" />
                 <span>DXF保存</span>
               </button>
-            </div>
-          )}
+            )}
+          </div>
 
           <p className="text-[10px] text-neutral-500 leading-snug">
             印刷ダイアログで <strong>倍率100%</strong>・<strong>余白なし</strong>・<strong>背景のグラフィックON</strong> を指定すると、指定した縮尺と用紙サイズで正確に出力されます。

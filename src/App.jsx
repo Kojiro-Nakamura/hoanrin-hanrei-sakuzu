@@ -1036,7 +1036,7 @@ export default function App() {
   return (
     <>
     <div className={`flex flex-col h-full absolute inset-0 w-full bg-neutral-100 text-neutral-800 font-sans overflow-hidden${showPrintModal ? ' no-print' : ''}`}>
-      <Header fileInfo={data.fileInfo} coordinateSystem={data.coordinateSystem} onReset={() => setShowResetConfirm(true)} onExportDXF={exportToDXF} onExportJSON={exportToJSON} onOpenPrint={handleOpenPrint} onLoadFile={loadFile} onLoadTiffZip={handleLoadTiffZip} onUndo={handleUndo} onRedo={handleRedo} canUndo={historyIndex > 0} canRedo={historyIndex < history.length - 1} includePrintLayoutInDxf={includePrintLayoutInDxf} />
+      <Header fileInfo={data.fileInfo} coordinateSystem={data.coordinateSystem} onReset={() => setShowResetConfirm(true)} onExportJSON={exportToJSON} onOpenPrint={handleOpenPrint} onLoadFile={loadFile} onLoadTiffZip={handleLoadTiffZip} onUndo={handleUndo} onRedo={handleRedo} canUndo={historyIndex > 0} canRedo={historyIndex < history.length - 1} />
 
       {showResetConfirm && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
@@ -1494,8 +1494,7 @@ export default function App() {
               onRemoveFeature={handleRemoveFeatures} onRemoveGroup={handleRemoveGroup} onRemoveFreeText={handleRemoveFreeText} onUpdateCustomPolygon={handleUpdateCustomPolygon} onClearSelection={() => setSelectedPolygons([])} 
               selectedLineStyle={selectedLineStyle} setSelectedLineStyle={setSelectedLineStyle} selectedDecoPattern={selectedDecoPattern} setSelectedDecoPattern={setSelectedDecoPattern} symbolScale={symbolScale} setSymbolScale={setSymbolScale} labelScale={labelScale} setLabelScale={setLabelScale}
               activeDeco={selectedDeco} onDeleteActiveDeco={handleDeleteActiveDeco} showLabels={showLabels} setShowLabels={setShowLabels}
-              onHoverGroup={setHoveredGroupId} onHoverPolygon={setHoveredPolygon} freeTextType={freeTextType} setFreeTextType={setFreeTextType} freeText1={freeText1} setFreeText1={setFreeText1} freeText2={freeText2} setFreeText2={setFreeText2}
-              includePrintLayoutInDxf={includePrintLayoutInDxf} setIncludePrintLayoutInDxf={setIncludePrintLayoutInDxf} />
+              onHoverGroup={setHoveredGroupId} onHoverPolygon={setHoveredPolygon} freeTextType={freeTextType} setFreeTextType={setFreeTextType} freeText1={freeText1} setFreeText1={setFreeText1} freeText2={freeText2} setFreeText2={setFreeText2} />
 
             <div className="absolute bottom-6 right-6 flex flex-col items-end gap-1 pointer-events-none z-10">
               {isMapActive && (

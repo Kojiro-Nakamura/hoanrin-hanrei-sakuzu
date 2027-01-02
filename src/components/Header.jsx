@@ -1,7 +1,7 @@
 import React from 'react';
 import { Map as MapIcon, Home, Download, UploadCloud, Undo, Redo, Printer } from 'lucide-react';
 
-export const Header = ({ fileInfo, coordinateSystem, onReset, onExportDXF, onExportJSON, onOpenPrint, onLoadFile, onLoadTiffZip, onUndo, onRedo, canUndo, canRedo, includePrintLayoutInDxf = true }) => (
+export const Header = ({ fileInfo, coordinateSystem, onReset, onExportJSON, onOpenPrint, onLoadFile, onLoadTiffZip, onUndo, onRedo, canUndo, canRedo }) => (
   <header className="flex items-center justify-between px-4 sm:px-6 py-3 bg-white border-b border-neutral-200 shadow-sm z-10 shrink-0 gap-2">
     <div className="flex items-center gap-2 text-indigo-700 shrink-0"><MapIcon className="w-6 h-6" /><h1 className="text-lg font-bold tracking-tight whitespace-nowrap">保安林凡例作図ツール</h1></div>
     {fileInfo && (
@@ -11,11 +11,8 @@ export const Header = ({ fileInfo, coordinateSystem, onReset, onExportDXF, onExp
         <button onClick={onExportJSON} className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-white text-indigo-700 hover:bg-indigo-50 border border-indigo-200 rounded-md transition-colors text-xs sm:text-sm font-bold shadow-sm whitespace-nowrap" title="作業状況をJSONファイルとして保存">
           <Download className="w-4 h-4" /> 作業状況保存
         </button>
-        <button onClick={onExportDXF} className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-white text-indigo-700 hover:bg-indigo-50 border border-indigo-200 rounded-md transition-colors text-xs sm:text-sm font-bold shadow-sm whitespace-nowrap" title={includePrintLayoutInDxf ? 'DXFファイルとして保存（図枠・タイトル・凡例を含む）' : 'DXFファイルとして保存（図面のみ）'}>
-          <Download className="w-4 h-4" /> DXF保存
-        </button>
-        <button onClick={onOpenPrint} className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-indigo-600 text-white hover:bg-indigo-700 border border-indigo-600 rounded-md transition-colors text-xs sm:text-sm font-bold shadow-sm whitespace-nowrap" title="A1〜A4印刷・PDF保存レイアウトを開く">
-          <Printer className="w-4 h-4" /> 印刷
+        <button onClick={onOpenPrint} className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-indigo-600 text-white hover:bg-indigo-700 border border-indigo-600 rounded-md transition-colors text-xs sm:text-sm font-bold shadow-sm whitespace-nowrap" title="印刷・PDF保存・DXF保存のレイアウト設定を開く">
+          <Printer className="w-4 h-4" /> 印刷・DXF保存
         </button>
         <label className="flex items-center gap-1.5 px-3 py-1.5 bg-white text-indigo-700 hover:bg-indigo-50 border border-indigo-200 rounded-md transition-colors text-sm font-bold shadow-sm cursor-pointer" title="XML/KML/作業状況ファイル追加読込">
           <UploadCloud className="w-4 h-4" /> 追加読込
