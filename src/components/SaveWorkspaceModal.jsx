@@ -110,7 +110,7 @@ export function SaveWorkspaceModal({
                 </button>
               )}
             </div>
-            <div className="flex items-stretch">
+            <div className="flex items-stretch rounded-lg border border-neutral-300 bg-white overflow-hidden transition-shadow focus-within:ring-2 focus-within:ring-indigo-500 focus-within:border-indigo-500">
               <input
                 id="workspace-save-filename"
                 ref={inputRef}
@@ -120,9 +120,9 @@ export function SaveWorkspaceModal({
                 placeholder={defaultBaseName}
                 maxLength={120}
                 disabled={isSaving}
-                className="flex-1 min-w-0 px-3 py-2 text-sm text-neutral-800 bg-white border border-neutral-300 rounded-l-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-neutral-100 disabled:text-neutral-500"
+                className="flex-1 min-w-0 px-3 py-2 text-sm text-neutral-800 bg-transparent border-0 focus:outline-none disabled:bg-neutral-100 disabled:text-neutral-500"
               />
-              <span className="inline-flex items-center px-3 py-2 text-sm font-mono font-bold text-neutral-600 bg-neutral-100 border border-l-0 border-neutral-300 rounded-r-lg select-none">
+              <span className="inline-flex items-center px-3 py-2 text-sm font-mono font-bold text-neutral-600 bg-neutral-100 border-l border-neutral-300 select-none">
                 {ext}
               </span>
             </div>
