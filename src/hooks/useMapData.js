@@ -1,7 +1,10 @@
-import { useState, useCallback, useEffect } from 'react';
-import { saveToDB, loadFromDB } from '../utils/db';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { saveToDB, loadFromDB, getSavedWorkspaceMeta } from '../utils/db';
 import { parseMojXml, parseKml, parseGeoJson } from '../utils/dataProcessing';
 import { MAX_DATA_FILE_BYTES, sanitizeWorkspaceData } from '../utils/security';
+import { isZipBytes, unpackWorkspaceFromZip } from '../utils/workspaceArchive';
+
+const AUTO_SAVE_DEBOUNCE_MS = 600;
 
 export function useMapData({
   currentPolygons,
@@ -11,6 +14,10 @@ export function useMapData({
   currentFreeTexts,
   bgImages,
   historyLength,
+  printConfig = null,
+  setPrintConfig,
+  includePrintLayoutInDxf = true,
+  setIncludePrintLayoutInDxf,
   commitChange,
   fitToBoundingBox,
   setHistory,
@@ -28,12 +35,19 @@ export function useMapData({
   const [error, setError] = useState(null);
   const [dbMessage, setDbMessage] = useState(null);
   const [hasSavedData, setHasSavedData] = useState(false);
+  const [savedDataMeta, setSavedDataMeta] = useState(null);
+  const saveTimerRef = useRef(null);
+  const saveSeqRef = useRef(0);
 
   const loadFile = useCallback((file, isAppend = false) => {
-    const isXml = file.name.toLowerCase().endsWith('.xml');
-    const isKml = file.name.toLowerCase().endsWith('.kml');
-    const isJson = file.name.toLowerCase().endsWith('.json') || file.name.toLowerCase().endsWith('.geojson');
-    if (!isXml && !isKml && !isJson) return setError("XML, KML, GeoJSON, または作業状況ファイルを選択してください。");
+    const lowerName = file.name.toLowerCase();
+    const isXml = lowerName.endsWith('.xml');
+    const isKml = lowerName.endsWith('.kml');
+    const isHoanrin = lowerName.endsWith('.hoanrin');
+    const isJson = lowerName.endsWith('.json') || lowerName.endsWith('.geojson');
+    if (!isXml && !isKml && !isJson && !isHoanrin) {
+      return setError("XML, KML, GeoJSON, または作業状況ファイル(.hoanrin/.json)を選択してください。");
+    }
     if (file.size > MAX_DATA_FILE_BYTES) {
       return setError("ファイルサイズが大きすぎます（上限100MB）。");
     }
@@ -41,22 +55,10 @@ export function useMapData({
     setLoading(true); setError(null);
     
     const reader = new FileReader();
-    reader.onload = (e) => setTimeout(() => {
+    reader.onload = (e) => setTimeout(async () => {
       try { 
          const buf = e.target.result;
          const uint8 = new Uint8Array(buf);
-         const headStr = new TextDecoder('ascii').decode(uint8.slice(0, 200));
-         let text = "";
-         try {
-           if (headStr.toLowerCase().includes('shift_jis')) {
-             text = new TextDecoder('Shift_JIS').decode(uint8);
-           } else {
-             text = new TextDecoder('utf-8', { fatal: true }).decode(uint8);
-           }
-         } catch (err) {
-           text = new TextDecoder('Shift_JIS').decode(uint8);
-         }
-         
          const fileId = Math.random().toString(36).substring(2, 8);
          let defaultSys = "auto";
          if (isAppend && data?.coordinateSystem) {
@@ -64,24 +66,48 @@ export function useMapData({
          }
 
          let parsed = null;
-         let isWorkspaceJson = false;
+         let isWorkspaceData = false;
 
-         if (isJson) {
-           const jsonObj = JSON.parse(text);
-           if (!jsonObj || typeof jsonObj !== 'object' || Array.isArray(jsonObj)) {
-             throw new Error("JSONファイルの形式が正しくありません。");
-           }
-           if (jsonObj.type === "FeatureCollection" || jsonObj.type === "Feature") {
-             parsed = parseGeoJson(text, fileId, defaultSys);
+         if (isHoanrin || isZipBytes(uint8)) {
+           if (isZipBytes(uint8)) {
+             parsed = await unpackWorkspaceFromZip(uint8);
+             isWorkspaceData = true;
            } else {
-             isWorkspaceJson = true;
+             const text = new TextDecoder('utf-8', { fatal: true }).decode(uint8);
+             const jsonObj = JSON.parse(text);
              parsed = sanitizeWorkspaceData(jsonObj);
+             isWorkspaceData = true;
            }
          } else {
-           parsed = isKml ? parseKml(text, fileId, defaultSys) : parseMojXml(text, fileId);
+           const headStr = new TextDecoder('ascii').decode(uint8.slice(0, 200));
+           let text = "";
+           try {
+             if (headStr.toLowerCase().includes('shift_jis')) {
+               text = new TextDecoder('Shift_JIS').decode(uint8);
+             } else {
+               text = new TextDecoder('utf-8', { fatal: true }).decode(uint8);
+             }
+           } catch {
+             text = new TextDecoder('Shift_JIS').decode(uint8);
+           }
+
+           if (isJson) {
+             const jsonObj = JSON.parse(text);
+             if (!jsonObj || typeof jsonObj !== 'object' || Array.isArray(jsonObj)) {
+               throw new Error("JSONファイルの形式が正しくありません。");
+             }
+             if (jsonObj.type === "FeatureCollection" || jsonObj.type === "Feature") {
+               parsed = parseGeoJson(text, fileId, defaultSys);
+             } else {
+               isWorkspaceData = true;
+               parsed = sanitizeWorkspaceData(jsonObj);
+             }
+           } else {
+             parsed = isKml ? parseKml(text, fileId, defaultSys) : parseMojXml(text, fileId);
+           }
          }
 
-         if (isWorkspaceJson) {
+         if (isWorkspaceData) {
            if (isAppend) {
                setData(prev => {
                    const newLines = [...prev.lines, ...parsed.lines];
@@ -109,6 +135,10 @@ export function useMapData({
                }]);
                setHistoryIndex(0);
                if (setBgImages) setBgImages(parsed.bgImages);
+               if (setPrintConfig) setPrintConfig(parsed.printConfig || null);
+               if (setIncludePrintLayoutInDxf && typeof parsed.includePrintLayoutInDxf === 'boolean') {
+                 setIncludePrintLayoutInDxf(parsed.includePrintLayoutInDxf);
+               }
                if (parsed.boundingBox) setTimeout(() => fitToBoundingBox(parsed.boundingBox), 50);
            }
            return;
@@ -145,7 +175,7 @@ export function useMapData({
     }, 50);
     reader.onerror = () => { setError("読み込み失敗"); setLoading(false); };
     reader.readAsArrayBuffer(file);
-  }, [currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides, currentFreeTexts, data?.coordinateSystem, commitChange, fitToBoundingBox, setHistory, setHistoryIndex, setBgImages]);
+  }, [currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides, currentFreeTexts, data?.coordinateSystem, commitChange, fitToBoundingBox, setHistory, setHistoryIndex, setBgImages, setPrintConfig, setIncludePrintLayoutInDxf]);
 
   const startFreehandDraw = useCallback((sysNum) => {
     setData({
@@ -169,25 +199,73 @@ export function useMapData({
   }, [setHistory, setHistoryIndex, setSelectedPolygons, setDrawingPts, setShowResetConfirm, setShowMap, setMapType, setBgImages]);
 
   useEffect(() => {
-    if (data.boundingBox && historyLength > 0) {
-      saveToDB({
-        lines: data.lines, polygons: currentPolygons,
-        appliedGroups: currentAppliedGroups,
-        regionOverrides: currentRegionOverrides,
-        chibanOverrides: currentChibanOverrides,
-        freeTexts: currentFreeTexts,
-        bgImages: bgImages,
-        boundingBox: data.boundingBox, coordinateSystem: data.coordinateSystem, fileInfo: data.fileInfo
-      }).catch(e => console.error("Auto-save failed", e));
+    if (!data.boundingBox || historyLength <= 0) return undefined;
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
     }
-  }, [data, currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides, currentFreeTexts, bgImages, historyLength]);
+    const seq = ++saveSeqRef.current;
+    const payload = {
+      lines: data.lines,
+      polygons: currentPolygons,
+      appliedGroups: currentAppliedGroups,
+      regionOverrides: currentRegionOverrides,
+      chibanOverrides: currentChibanOverrides,
+      freeTexts: currentFreeTexts,
+      bgImages: bgImages,
+      boundingBox: data.boundingBox,
+      coordinateSystem: data.coordinateSystem,
+      fileInfo: data.fileInfo,
+      printConfig: printConfig || null,
+      includePrintLayoutInDxf,
+    };
+
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      if (seq !== saveSeqRef.current) return;
+      saveToDB(payload)
+        .then((res) => {
+          if (seq === saveSeqRef.current) {
+            setHasSavedData(true);
+            setSavedDataMeta({
+              exists: true,
+              compressed: true,
+              compressedBytes: res?.compressedBytes || 0,
+              fileName: payload.fileInfo?.name || '',
+              updatedAt: Date.now(),
+            });
+          }
+        })
+        .catch((e) => console.error("Auto-save failed", e));
+    }, AUTO_SAVE_DEBOUNCE_MS);
+
+    return () => {
+      if (saveTimerRef.current !== null) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [
+    data,
+    currentPolygons,
+    currentAppliedGroups,
+    currentRegionOverrides,
+    currentChibanOverrides,
+    currentFreeTexts,
+    bgImages,
+    historyLength,
+    printConfig,
+    includePrintLayoutInDxf,
+  ]);
 
   useEffect(() => {
-    loadFromDB().then(dbData => {
-      if (dbData && dbData.boundingBox) {
-        setHasSavedData(true);
-      }
-    }).catch(e => console.error("Check DB failed", e));
+    getSavedWorkspaceMeta()
+      .then((meta) => {
+        if (meta?.exists) {
+          setHasSavedData(true);
+          setSavedDataMeta(meta);
+        }
+      })
+      .catch((e) => console.error("Check DB failed", e));
   }, []);
 
   const handleLoadSavedData = async () => {
@@ -203,9 +281,13 @@ export function useMapData({
         }]);
         setHistoryIndex(0);
         if (setBgImages) setBgImages(clean.bgImages);
+        if (setPrintConfig && clean.printConfig) setPrintConfig(clean.printConfig);
+        if (setIncludePrintLayoutInDxf && typeof clean.includePrintLayoutInDxf === 'boolean') {
+          setIncludePrintLayoutInDxf(clean.includePrintLayoutInDxf);
+        }
         if (clean.boundingBox) setTimeout(() => fitToBoundingBox(clean.boundingBox), 50);
       }
-    } catch(e) {
+    } catch {
       setError('復元に失敗しました。');
     }
   };
@@ -216,11 +298,10 @@ export function useMapData({
     error, setError,
     dbMessage, setDbMessage,
     hasSavedData, setHasSavedData,
+    savedDataMeta,
     loadFile,
     startFreehandDraw,
     confirmReset,
     handleLoadSavedData
   };
 }
-
-

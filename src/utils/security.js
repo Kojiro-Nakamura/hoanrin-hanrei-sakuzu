@@ -6,6 +6,7 @@ export const MAX_TIF_DIMENSION = 25000;
 export const MAX_TIF_PIXELS = 150_000_000;
 export const MAX_TILE_BYTES = 20 * 1024 * 1024;
 export const MAX_DECO_POINTS = 20000;
+export const MAX_WORKSPACE_UNCOMPRESSED_BYTES = 150 * 1024 * 1024;
 
 export const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -278,6 +279,98 @@ const sanitizeFreeTexts = (raw) => {
   return result;
 };
 
+const VALID_PAPER_SIZES = new Set(['A1', 'A2', 'A3', 'A4']);
+const VALID_ORIENTATIONS = new Set(['landscape', 'portrait']);
+const VALID_FRAME_STYLES = new Set(['double', 'single']);
+const VALID_DOC_MODES = new Set(['chousho', 'daicho']);
+const VALID_MAP_KINDS = new Set(['map', 'location']);
+const VALID_LEGEND_COLOR_MODES = new Set(['rapid_black', 'app_color']);
+const VALID_ANCHORS = new Set(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'custom']);
+
+const sanitizeOverlayPos = (raw) => {
+  if (!isPlainObject(raw)) return null;
+  const anchor = typeof raw.anchor === 'string' && VALID_ANCHORS.has(raw.anchor) ? raw.anchor : 'top-left';
+  const clean = { anchor };
+  if (Number.isFinite(raw.xMm)) clean.xMm = raw.xMm;
+  if (Number.isFinite(raw.yMm)) clean.yMm = raw.yMm;
+  return clean;
+};
+
+const sanitizeBoolMap = (raw) => {
+  if (!isPlainObject(raw)) return null;
+  const result = {};
+  for (const key of Object.keys(raw)) {
+    if (DANGEROUS_KEYS.has(key)) continue;
+    if (typeof raw[key] === 'boolean') result[key] = raw[key];
+  }
+  return result;
+};
+
+export const sanitizePrintConfig = (raw) => {
+  if (!isPlainObject(raw)) return null;
+  const clean = {};
+
+  if (typeof raw.paperSize === 'string' && VALID_PAPER_SIZES.has(raw.paperSize)) clean.paperSize = raw.paperSize;
+  if (typeof raw.orientation === 'string' && VALID_ORIENTATIONS.has(raw.orientation)) clean.orientation = raw.orientation;
+  if (Number.isFinite(raw.scaleDenominator) && raw.scaleDenominator >= 50 && raw.scaleDenominator <= 500000) {
+    clean.scaleDenominator = raw.scaleDenominator;
+  }
+  if (Number.isFinite(raw.centerX)) clean.centerX = raw.centerX;
+  if (Number.isFinite(raw.centerY)) clean.centerY = raw.centerY;
+  if (typeof raw.showFrame === 'boolean') clean.showFrame = raw.showFrame;
+  if (typeof raw.frameStyle === 'string' && VALID_FRAME_STYLES.has(raw.frameStyle)) clean.frameStyle = raw.frameStyle;
+  if (Number.isFinite(raw.frameMarginMm) && raw.frameMarginMm >= 0 && raw.frameMarginMm <= 40) {
+    clean.frameMarginMm = raw.frameMarginMm;
+  }
+  if (typeof raw.showAttribution === 'boolean') clean.showAttribution = raw.showAttribution;
+  if (raw.bgMapType === 'none' || (typeof raw.bgMapType === 'string' && VALID_MAP_TYPES.has(raw.bgMapType))) {
+    clean.bgMapType = raw.bgMapType;
+  }
+  if (Number.isFinite(raw.bgOpacity) && raw.bgOpacity >= 0 && raw.bgOpacity <= 1) clean.bgOpacity = raw.bgOpacity;
+  if (typeof raw.enhanceLineArt === 'boolean') clean.enhanceLineArt = raw.enhanceLineArt;
+  if (typeof raw.showBgImages === 'boolean') clean.showBgImages = raw.showBgImages;
+  if (typeof raw.showLabels === 'boolean') clean.showLabels = raw.showLabels;
+  if (typeof raw.printMonochromeLines === 'boolean') clean.printMonochromeLines = raw.printMonochromeLines;
+  if (Number.isFinite(raw.lineWidthMultiplier) && raw.lineWidthMultiplier > 0 && raw.lineWidthMultiplier <= 5) {
+    clean.lineWidthMultiplier = raw.lineWidthMultiplier;
+  }
+  if (Number.isFinite(raw.labelScaleMultiplier) && raw.labelScaleMultiplier > 0 && raw.labelScaleMultiplier <= 5) {
+    clean.labelScaleMultiplier = raw.labelScaleMultiplier;
+  }
+  if (typeof raw.docMode === 'string' && VALID_DOC_MODES.has(raw.docMode)) clean.docMode = raw.docMode;
+  if (typeof raw.mapKind === 'string' && VALID_MAP_KINDS.has(raw.mapKind)) clean.mapKind = raw.mapKind;
+  if (typeof raw.showTitle === 'boolean') clean.showTitle = raw.showTitle;
+  if (typeof raw.titleText === 'string') clean.titleText = raw.titleText;
+  if (typeof raw.location === 'string') clean.location = raw.location;
+  if (typeof raw.purpose === 'string') clean.purpose = raw.purpose;
+  if (typeof raw.area === 'string') clean.area = raw.area;
+  if (typeof raw.showScaleInTitle === 'boolean') clean.showScaleInTitle = raw.showScaleInTitle;
+  if (typeof raw.fullWidthDigits === 'boolean') clean.fullWidthDigits = raw.fullWidthDigits;
+  if (Number.isFinite(raw.titleScale) && raw.titleScale >= 0.2 && raw.titleScale <= 4) clean.titleScale = raw.titleScale;
+  const titlePos = sanitizeOverlayPos(raw.titlePos);
+  if (titlePos) clean.titlePos = titlePos;
+  if (typeof raw.showLegend === 'boolean') clean.showLegend = raw.showLegend;
+  if (typeof raw.legendType === 'string' && VALID_MAP_KINDS.has(raw.legendType)) clean.legendType = raw.legendType;
+  if (typeof raw.legendColorMode === 'string' && VALID_LEGEND_COLOR_MODES.has(raw.legendColorMode)) {
+    clean.legendColorMode = raw.legendColorMode;
+  }
+  if (Number.isFinite(raw.legendScale) && raw.legendScale >= 0.2 && raw.legendScale <= 4) clean.legendScale = raw.legendScale;
+  const legendPos = sanitizeOverlayPos(raw.legendPos);
+  if (legendPos) clean.legendPos = legendPos;
+  const legend1Enabled = sanitizeBoolMap(raw.legend1Enabled);
+  if (legend1Enabled) clean.legend1Enabled = legend1Enabled;
+  const legend2Enabled = sanitizeBoolMap(raw.legend2Enabled);
+  if (legend2Enabled) clean.legend2Enabled = legend2Enabled;
+  if (typeof raw.showNorthArrow === 'boolean') clean.showNorthArrow = raw.showNorthArrow;
+  if (Number.isFinite(raw.northArrowScale) && raw.northArrowScale >= 0.2 && raw.northArrowScale <= 4) {
+    clean.northArrowScale = raw.northArrowScale;
+  }
+  const northArrowPos = sanitizeOverlayPos(raw.northArrowPos);
+  if (northArrowPos) clean.northArrowPos = northArrowPos;
+
+  return Object.keys(clean).length > 0 ? clean : null;
+};
+
 export const sanitizeWorkspaceData = (raw) => {
   if (!isPlainObject(raw)) {
     throw new Error('作業状況ファイルの形式が正しくありません。');
@@ -319,6 +412,9 @@ export const sanitizeWorkspaceData = (raw) => {
     boundingBox: sanitizeBoundingBox(raw.boundingBox),
     coordinateSystem: sanitizeCoordinateSystem(raw.coordinateSystem),
     fileInfo,
+    printConfig: raw.printConfig ? sanitizePrintConfig(raw.printConfig) : null,
+    includePrintLayoutInDxf:
+      typeof raw.includePrintLayoutInDxf === 'boolean' ? raw.includePrintLayoutInDxf : null,
   };
 };
 
@@ -328,7 +424,7 @@ export const sanitizeDxfString = (str) =>
 export const sanitizeDownloadFilename = (name, fallback = 'export') => {
   if (typeof name !== 'string') return fallback;
   const base = name.split(/[\\/]/).pop() || '';
-  const withoutExt = base.replace(/\.(?:xml|kml|json|geojson)$/i, '');
+  const withoutExt = base.replace(/\.(?:xml|kml|json|geojson|hoanrin)$/i, '');
   const sanitized = withoutExt
     .replace(/[\x00-\x1f\x7f/\\:*?"<>|]+/g, '_')
     .replace(/^\.+/, '')

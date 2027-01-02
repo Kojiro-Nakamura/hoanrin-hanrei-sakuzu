@@ -25,6 +25,7 @@ import { PolygonLayer } from './components/PolygonLayer';
 import { ChibanLabelLayer } from './components/ChibanLabelLayer';
 import { PrintPreviewModal } from './components/print/PrintPreviewModal';
 import { createDefaultPrintConfig } from './utils/printConfig';
+import { packWorkspaceToZipBytes, WORKSPACE_ARCHIVE_EXT } from './utils/workspaceArchive';
 import { isSafePmtilesUrl, isSafeRasterDataUrl, sanitizeCoordinateSystem, sanitizeMapType } from './utils/security';
 
 export default function App() {
@@ -272,9 +273,10 @@ export default function App() {
   } = useMapHistory({ mode, setMode, setSelectedPolygons, setDrawingPts });
 
   const {
-    data, loading, setLoading, error, dbMessage, setDbMessage, hasSavedData, setError, loadFile, startFreehandDraw, confirmReset, handleLoadSavedData
+    data, loading, setLoading, error, dbMessage, setDbMessage, hasSavedData, savedDataMeta, setError, loadFile, startFreehandDraw, confirmReset, handleLoadSavedData
   } = useMapData({
     currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides, currentFreeTexts, bgImages, historyLength: history.length,
+    printConfig, setPrintConfig, includePrintLayoutInDxf, setIncludePrintLayoutInDxf,
     commitChange, fitToBoundingBox, setHistory, setHistoryIndex, setSelectedPolygons, setDrawingPts, setShowMap, setMapType, setMode, setShowResetConfirm, setBgImages
   });
   const isMapActive = showMap && Boolean(data.coordinateSystem);
@@ -387,22 +389,44 @@ export default function App() {
     defaultPrintConfigParams,
   });
 
-  const exportToJSON = useCallback(() => {
+  const exportWorkspace = useCallback(async (format = 'hoanrin') => {
     const projectData = {
-      lines: data.lines, polygons: currentPolygons, appliedGroups: currentAppliedGroups,
-      regionOverrides: currentRegionOverrides, chibanOverrides: currentChibanOverrides,
+      lines: data.lines,
+      polygons: currentPolygons,
+      appliedGroups: currentAppliedGroups,
+      regionOverrides: currentRegionOverrides,
+      chibanOverrides: currentChibanOverrides,
       freeTexts: currentFreeTexts,
       bgImages: bgImages,
-      boundingBox: data.boundingBox, coordinateSystem: data.coordinateSystem, fileInfo: data.fileInfo
+      boundingBox: data.boundingBox,
+      coordinateSystem: data.coordinateSystem,
+      fileInfo: data.fileInfo,
+      printConfig: printConfig || null,
+      includePrintLayoutInDxf,
     };
-    const blob = new Blob([JSON.stringify(projectData)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `sakuzu_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [data, currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides, currentFreeTexts, bgImages]);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    try {
+      let blob;
+      let filename;
+      if (format === 'json') {
+        blob = new Blob([JSON.stringify(projectData)], { type: 'application/json' });
+        filename = `sakuzu_${dateStr}.json`;
+      } else {
+        blob = await packWorkspaceToZipBytes(projectData, { outputType: 'blob' });
+        filename = `sakuzu_${dateStr}${WORKSPACE_ARCHIVE_EXT}`;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError('作業状況の保存に失敗しました: ' + (err instanceof Error ? err.message : String(err)));
+    }
+  }, [data, currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides, currentFreeTexts, bgImages, printConfig, includePrintLayoutInDxf, setError]);
 
   const getSvgPoint = useCallback((e) => {
     if (!svgRef.current) return null;
@@ -1036,7 +1060,7 @@ export default function App() {
   return (
     <>
     <div className={`flex flex-col h-full absolute inset-0 w-full bg-neutral-100 text-neutral-800 font-sans overflow-hidden${showPrintModal ? ' no-print' : ''}`}>
-      <Header fileInfo={data.fileInfo} coordinateSystem={data.coordinateSystem} onReset={() => setShowResetConfirm(true)} onExportJSON={exportToJSON} onOpenPrint={handleOpenPrint} onLoadFile={loadFile} onLoadTiffZip={handleLoadTiffZip} onUndo={handleUndo} onRedo={handleRedo} canUndo={historyIndex > 0} canRedo={historyIndex < history.length - 1} />
+      <Header fileInfo={data.fileInfo} coordinateSystem={data.coordinateSystem} onReset={() => setShowResetConfirm(true)} onExportWorkspace={exportWorkspace} onOpenPrint={handleOpenPrint} onLoadFile={loadFile} onLoadTiffZip={handleLoadTiffZip} onUndo={handleUndo} onRedo={handleRedo} canUndo={historyIndex > 0} canRedo={historyIndex < history.length - 1} />
 
       {showResetConfirm && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
@@ -1079,6 +1103,7 @@ export default function App() {
             loadFile={loadFile} 
             startFreehandDraw={startFreehandDraw} 
             hasSavedData={hasSavedData} 
+            savedDataMeta={savedDataMeta}
             handleLoadSavedData={handleLoadSavedData} 
           />
         )}
