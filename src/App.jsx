@@ -24,8 +24,14 @@ import { RegionLabelLayer } from './components/RegionLabelLayer';
 import { PolygonLayer } from './components/PolygonLayer';
 import { ChibanLabelLayer } from './components/ChibanLabelLayer';
 import { PrintPreviewModal } from './components/print/PrintPreviewModal';
+import { SaveWorkspaceModal } from './components/SaveWorkspaceModal';
 import { createDefaultPrintConfig } from './utils/printConfig';
-import { packWorkspaceToZipBytes, buildWorkspaceFilename } from './utils/workspaceArchive';
+import {
+  packWorkspaceToZipBytes,
+  buildDefaultWorkspaceBaseName,
+  finalizeWorkspaceFilename,
+  sanitizeCustomWorkspaceBaseName,
+} from './utils/workspaceArchive';
 import { isSafePmtilesUrl, isSafeRasterDataUrl, sanitizeCoordinateSystem, sanitizeMapType } from './utils/security';
 
 export default function App() {
@@ -45,6 +51,9 @@ export default function App() {
   const [showBgImages, setShowBgImages] = useState(true);
   const [showBgManager, setShowBgManager] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [isSavingWorkspace, setIsSavingWorkspace] = useState(false);
+  const [lastSavedBaseName, setLastSavedBaseName] = useState('');
   const [printConfig, setPrintConfig] = useState(null);
   const [includePrintLayoutInDxf, setIncludePrintLayoutInDxf] = useState(true);
 
@@ -389,7 +398,11 @@ export default function App() {
     defaultPrintConfigParams,
   });
 
-  const exportWorkspace = useCallback(async (format = 'hoanrin') => {
+  useEffect(() => {
+    setLastSavedBaseName('');
+  }, [data.fileInfo?.name]);
+
+  const exportWorkspace = useCallback(async (format = 'hoanrin', customBaseName = '') => {
     const projectData = {
       lines: data.lines,
       polygons: currentPolygons,
@@ -404,7 +417,8 @@ export default function App() {
       printConfig: printConfig || null,
       includePrintLayoutInDxf,
     };
-    const filename = buildWorkspaceFilename(data.fileInfo?.name, format);
+    const filename = finalizeWorkspaceFilename(customBaseName, format, data.fileInfo?.name);
+    setIsSavingWorkspace(true);
     try {
       let blob;
       if (format === 'json') {
@@ -420,10 +434,22 @@ export default function App() {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      const defaultBase = buildDefaultWorkspaceBaseName(data.fileInfo?.name);
+      const cleaned = sanitizeCustomWorkspaceBaseName(customBaseName);
+      setLastSavedBaseName(cleaned && cleaned !== defaultBase ? cleaned : '');
+      return true;
     } catch (err) {
       setError('作業状況の保存に失敗しました: ' + (err instanceof Error ? err.message : String(err)));
+      return false;
+    } finally {
+      setIsSavingWorkspace(false);
     }
   }, [data, currentPolygons, currentAppliedGroups, currentRegionOverrides, currentChibanOverrides, currentFreeTexts, bgImages, printConfig, includePrintLayoutInDxf, setError]);
+
+  const handleSaveWorkspaceConfirm = useCallback(async (baseName, format) => {
+    const ok = await exportWorkspace(format, baseName);
+    if (ok) setShowSaveModal(false);
+  }, [exportWorkspace]);
 
   const getSvgPoint = useCallback((e) => {
     if (!svgRef.current) return null;
@@ -889,7 +915,7 @@ export default function App() {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (showPrintModal) return;
+      if (showPrintModal || showSaveModal) return;
       const ae = document.activeElement;
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
       
@@ -907,7 +933,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showPrintModal, mode, finishDrawing, handleUndo, handleRedo, selectedDeco, currentAppliedGroups, selectedPolygons, handleRemoveFeatures, currentRegionOverrides, currentChibanOverrides, currentPolygons, commitChange, handleDeleteActiveDeco]);
+  }, [showPrintModal, showSaveModal, mode, finishDrawing, handleUndo, handleRedo, selectedDeco, currentAppliedGroups, selectedPolygons, handleRemoveFeatures, currentRegionOverrides, currentChibanOverrides, currentPolygons, commitChange, handleDeleteActiveDeco]);
 
   const hasData = data.lines.length > 0 || history.length > 0;
   const labelFontSize = (baseW / 150) * labelScale * 0.72;
@@ -1057,7 +1083,7 @@ export default function App() {
   return (
     <>
     <div className={`flex flex-col h-full absolute inset-0 w-full bg-neutral-100 text-neutral-800 font-sans overflow-hidden${showPrintModal ? ' no-print' : ''}`}>
-      <Header fileInfo={data.fileInfo} coordinateSystem={data.coordinateSystem} onReset={() => setShowResetConfirm(true)} onExportWorkspace={exportWorkspace} onOpenPrint={handleOpenPrint} onLoadFile={loadFile} onLoadTiffZip={handleLoadTiffZip} onUndo={handleUndo} onRedo={handleRedo} canUndo={historyIndex > 0} canRedo={historyIndex < history.length - 1} />
+      <Header fileInfo={data.fileInfo} coordinateSystem={data.coordinateSystem} onReset={() => setShowResetConfirm(true)} onOpenSaveModal={() => setShowSaveModal(true)} onOpenPrint={handleOpenPrint} onLoadFile={loadFile} onLoadTiffZip={handleLoadTiffZip} onUndo={handleUndo} onRedo={handleRedo} canUndo={historyIndex > 0} canRedo={historyIndex < history.length - 1} />
 
       {showResetConfirm && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
@@ -1066,10 +1092,21 @@ export default function App() {
             <p className="text-sm text-neutral-600">現在の作業データは全て破棄・リセットされます。よろしいですか？</p>
             <div className="flex gap-2 justify-end mt-2">
               <button onClick={() => setShowResetConfirm(false)} className="px-4 py-2 rounded-lg text-sm font-bold text-neutral-600 bg-neutral-100 hover:bg-neutral-200">キャンセル</button>
-              <button onClick={() => { confirmReset(); setBgImages([]); setPrintConfig(null); setShowPrintModal(false); }} className="px-4 py-2 rounded-lg text-sm font-bold text-white bg-red-600 hover:bg-red-700">リセット</button>
+              <button onClick={() => { confirmReset(); setBgImages([]); setPrintConfig(null); setShowPrintModal(false); setShowSaveModal(false); setLastSavedBaseName(''); }} className="px-4 py-2 rounded-lg text-sm font-bold text-white bg-red-600 hover:bg-red-700">リセット</button>
             </div>
           </div>
         </div>
+      )}
+
+      {showSaveModal && (
+        <SaveWorkspaceModal
+          defaultBaseName={buildDefaultWorkspaceBaseName(data.fileInfo?.name)}
+          initialBaseName={lastSavedBaseName || buildDefaultWorkspaceBaseName(data.fileInfo?.name)}
+          bgImageCount={bgImages.length}
+          isSaving={isSavingWorkspace}
+          onSave={handleSaveWorkspaceConfirm}
+          onClose={() => { if (!isSavingWorkspace) setShowSaveModal(false); }}
+        />
       )}
 
       <main className="flex-1 relative overflow-hidden">

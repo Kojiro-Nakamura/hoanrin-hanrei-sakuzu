@@ -39,16 +39,47 @@ const formatLocalDate = (date = new Date()) => {
   return `${y}-${m}-${d}`;
 };
 
+export const buildDefaultWorkspaceBaseName = (sourceName, dateStr = formatLocalDate()) => {
+  const sanitized = sanitizeDownloadFilename(sourceName, 'sakuzu');
+  const stripped = sanitized.replace(/(?:_\d{4}-\d{2}-\d{2})+$/, '').trim();
+  const baseName = stripped || 'sakuzu';
+  return `${baseName}_${dateStr}`;
+};
+
+export const sanitizeCustomWorkspaceBaseName = (rawName) => {
+  if (typeof rawName !== 'string') return '';
+  const trimmed = rawName.trim();
+  if (!trimmed) return '';
+  const withoutExt = trimmed.replace(/(?:\.(?:hoanrin|json))+$/i, '');
+  const cleaned = withoutExt
+    .replace(/[\x00-\x1f\x7f/\\:*?"<>|]+/g, '_')
+    .replace(/^\.+/, '')
+    .replace(/\.+$/, '')
+    .trim()
+    .slice(0, 120);
+  if (!cleaned || /^_+$/.test(cleaned)) return '';
+  return cleaned;
+};
+
+export const finalizeWorkspaceFilename = (
+  customName,
+  format = 'hoanrin',
+  fallbackSourceName = '',
+  dateStr = formatLocalDate()
+) => {
+  const cleaned = sanitizeCustomWorkspaceBaseName(customName);
+  const baseName = cleaned || buildDefaultWorkspaceBaseName(fallbackSourceName, dateStr);
+  const ext = format === 'json' ? '.json' : WORKSPACE_ARCHIVE_EXT;
+  return `${baseName}${ext}`;
+};
+
 export const buildWorkspaceFilename = (
   sourceName,
   format = 'hoanrin',
   dateStr = formatLocalDate()
 ) => {
-  const sanitized = sanitizeDownloadFilename(sourceName, 'sakuzu');
-  const stripped = sanitized.replace(/(?:_\d{4}-\d{2}-\d{2})+$/, '').trim();
-  const baseName = stripped || 'sakuzu';
   const ext = format === 'json' ? '.json' : WORKSPACE_ARCHIVE_EXT;
-  return `${baseName}_${dateStr}${ext}`;
+  return `${buildDefaultWorkspaceBaseName(sourceName, dateStr)}${ext}`;
 };
 
 export const isZipBytes = (input) => {
